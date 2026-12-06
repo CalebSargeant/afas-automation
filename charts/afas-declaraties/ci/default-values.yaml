@@ -25,9 +25,6 @@ externalSecret:
     SLACK_APP_TOKEN: {key: example-afas-slack-app-token}
     SLACK_CHANNEL_ID: {key: example-afas-slack-channel-id}
     SLACK_APPROVER_IDS: {key: example-afas-slack-approver-ids}
-    # Required while jobs.holds is enabled, which this file does below.
-    ICLOUD_USERNAME: {key: example-afas-icloud-username}
-    ICLOUD_APP_PASSWORD: {key: example-afas-icloud-app-password}
 
 config:
   # Stays "true" even in CI. A rendered manifest is never applied, but a values
@@ -38,18 +35,12 @@ config:
   # the job's browser flag is turned off below to match.
   calendarSource: mcp
   excludedDates: "2026-01-01,2026-04-27"
-  # Stays "true" in CI for the same reason as dryRun.
-  holdsDryRun: true
-  holdsOfficeDays: "mon,thu"
-  familyCalendar: example-calendar
   extra:
     EXAMPLE_EXTRA_KEY: example-value
 
 jobs:
   classify:
     browser: false
-  holds:
-    enabled: true
 
 # Exercise the placement passthroughs, which are empty in values.yaml.
 nodeSelector:

@@ -32,15 +32,6 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `BOOKING_SUBJECT_PREFIXES` | no | `Booking` | Comma-separated subject prefixes, case-insensitive. |
 | `EXCLUDED_DATES` | no | - | Comma-separated ISO dates never claimed. |
 | `OP_DOCKER_IMAGE` | no | - | Local dev only. See below. |
-| `ICLOUD_USERNAME` | for holds | - | Apple ID that can see the family calendar. |
-| `ICLOUD_APP_PASSWORD` | for holds | - | An app-specific password for that Apple ID, never the account password. A credential. |
-| `FAMILY_CALENDAR` | for holds | - | Display name of the iCloud calendar to read. |
-| `HOLDS_DRY_RUN` | no | `true` | `false` writes holds to the work calendar. Separate from `DRY_RUN`; anything but an explicit false stays a dry run. |
-| `HOLDS_DAYS` | no | `21` | Days ahead to hold, from today. |
-| `HOLDS_WORK_HOURS` | no | `08:30-17:30` | Holds are clipped to these hours, weekdays only, in `TZ`. |
-| `HOLDS_OFFICE_DAYS` | no | - | Office days, e.g. `mon,thu`. From `HOLDS_OFFICE_STOP` to the end of the work day is held on them. |
-| `HOLDS_OFFICE_STOP` | no | `16:30` | When the trip home starts on an office day. |
-| `HOLDS_SUBJECT` | no | `Busy` | The only text a hold carries. Keep it generic. |
 | `DOCUMENTS_PAGE_PATH` | for jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf. Find it with `jaaropgaaf --list`. |
 | `TAX_INTAKE_URL` | for jaaropgaaf | - | The tax pack's intake endpoint. |
 | `TAX_INTAKE_TOKEN` | for jaaropgaaf | - | Bearer token the intake checks. A credential. |
@@ -83,7 +74,6 @@ python -m afas_declaraties.cli digest --week 2026-08-31
 python -m afas_declaraties.cli build --period 2026-08
 python -m afas_declaraties.cli slackd
 python -m afas_declaraties.cli override 2026-08-31 office --actor <PLACEHOLDER>
-python -m afas_declaraties.cli holds --days 7    # respects HOLDS_DRY_RUN
 ```
 
 `override` takes a verdict of `office`, `home` or `absent` and prints whether it
@@ -187,38 +177,6 @@ python -m afas_declaraties.cli classify --since 2026-09-01 --until 2026-09-05
     confidently wrong answers rather than an error. If `get_me` comes back
     looking odd, pin `M365_TENANT` to the home tenant id.
 
-### Work calendar holds
-
-`holds` shows family appointments from an iCloud calendar as Busy in the work
-calendar. It needs an Apple ID **app-specific password** (appleid.apple.com, Sign-In
-and Security), never the account password:
-
-```bash
-export ICLOUD_USERNAME=<PLACEHOLDER> ICLOUD_APP_PASSWORD=<PLACEHOLDER>
-export FAMILY_CALENDAR=<PLACEHOLDER> HOLDS_OFFICE_DAYS=mon,thu
-python -m afas_declaraties.cli holds
-```
-
-With `HOLDS_DRY_RUN=true`, the default, it reads iCloud and the ledger, posts the
-plan to Slack once per change and opens no browser. With `false` it signs in the
-way `classify` does and writes the holds through Outlook Web. That write path has
-not been run against the real Outlook yet, so watch the first live run.
-
-Switching it on in the cluster:
-
-1. Put the Apple ID and the app-specific password in the vault, and add
-   `ICLOUD_USERNAME` and `ICLOUD_APP_PASSWORD` to `externalSecret.data`.
-2. Set `config.familyCalendar`, and `config.holdsOfficeDays` if there are office
-   days.
-3. Set `jobs.holds.enabled: true`, with the same `nodeSelector` as `classify`:
-   Outlook refuses sign-ins from some networks. The chart refuses to render the
-   job without the two secrets and the calendar name.
-4. Read the dry-run plan in Slack. When it is right, set `config.holdsDryRun: false`.
-
-If a saved hold never shows up in the week view, the job stops making holds and
-says so once. Check the work calendar for a stray event with the hold's subject,
-delete it if there is one, then run `holds --forget-unconfirmed`.
-
 ### Inspecting the portal
 
 ```bash
@@ -276,7 +234,6 @@ helm template afas-declaraties charts/afas-declaraties \
 | `digest` | CronJob | Fridays 16:00 | |
 | `build` | CronJob | daily 06:00 | browser only when a month has work, respects `DRY_RUN` |
 | `submit` | CronJob | daily 07:00 | browser, respects `DRY_RUN`; no-op unless a period is approved |
-| `holds` | CronJob | weekdays 07:30, 12:30, 16:30 | off by default; browser only when the plan changed, respects `HOLDS_DRY_RUN` |
 | `slackd` | Deployment | always on | exactly 1 replica |
 
 All CronJobs set `spec.timeZone: Europe/Amsterdam` so the schedule stays correct

@@ -24,7 +24,7 @@ work calendar ->  classify  ->  Postgres ledger  ->  Slack  ->  InSite  ->  subm
                      +---------- human override -------+
 ```
 
-One image, six scheduled commands and a daemon:
+One image, five commands, five workloads:
 
 | Command | Runs as | When (Europe/Amsterdam) |
 |---|---|---|
@@ -32,7 +32,6 @@ One image, six scheduled commands and a daemon:
 | `digest` | CronJob | Fridays 16:00 |
 | `build` | CronJob | daily 06:00, acts when a month is due |
 | `submit` | CronJob | daily 07:00 |
-| `holds` | CronJob, off by default | weekdays 07:30, 12:30, 16:30 |
 | `slackd` | Deployment (1 replica) | always on |
 | `override` | manual | on demand |
 

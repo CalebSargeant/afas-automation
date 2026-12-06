@@ -53,18 +53,6 @@ data:
   {{- with .Values.config.claimsPagePath }}
   CLAIMS_PAGE_PATH: {{ . | quote }}
   {{- end }}
-  # Work calendar holds. "true" writes nothing to Outlook.
-  HOLDS_DRY_RUN: {{ .Values.config.holdsDryRun | toString | lower | quote }}
-  HOLDS_DAYS: {{ .Values.config.holdsDays | toString | quote }}
-  HOLDS_WORK_HOURS: {{ .Values.config.holdsWorkHours | quote }}
-  {{- with .Values.config.holdsOfficeDays }}
-  HOLDS_OFFICE_DAYS: {{ . | quote }}
-  {{- end }}
-  HOLDS_OFFICE_STOP: {{ .Values.config.holdsOfficeStop | quote }}
-  HOLDS_SUBJECT: {{ .Values.config.holdsSubject | quote }}
-  {{- with .Values.config.familyCalendar }}
-  FAMILY_CALENDAR: {{ . | quote }}
-  {{- end }}
   {{- with .Values.config.taxIntakeUrl }}
   TAX_INTAKE_URL: {{ . | quote }}
   {{- end }}

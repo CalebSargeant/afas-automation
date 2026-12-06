@@ -19,11 +19,8 @@
 | Config | `src/afas_declaraties/config.py` | `Config.from_env()`. No tenant-specific defaults. |
 | Slack blocks | `src/afas_declaraties/slack_blocks.py` | `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. |
 | Slack daemon | `src/afas_declaraties/slackd.py` | Socket Mode app and the `/tmp/healthy` heartbeat. |
-| Holds | `src/afas_declaraties/holds.py` | Which family events block work time, the plan, the diff and `reconcile()`. No I/O. |
-| Family calendar | `src/afas_declaraties/family_calendar.py` | Reads the iCloud calendar over CalDAV. |
 | Jaaropgaaf | `src/afas_declaraties/documents.py` | Picks the year's jaaropgaaf link, fetches it over the signed-in context and posts it to the tax pack. `pick()` is pure. |
-| Holds writer | `src/afas_declaraties/owa_holds.py` | Finds, makes and deletes holds in Outlook Web. `parse_hold_label()` and `compose_url()` are pure. |
-| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `holds`, `jaaropgaaf`, `slackd`, `override`. |
+| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`. |
 | Recon tooling | `scripts/` | `bootstrap_session.py`, `explore_insite.py`. Dev only. |
 | Chart | `charts/afas-declaraties/` | In-repo Helm chart, released with the image. |
 
@@ -174,55 +171,6 @@ new card.
 Without this job the approval click updates Postgres and stops there: the last
 step into AFAS stays manual, which is the thing the pipeline exists to remove.
 
-### Holds
-
-Shows family appointments as Busy in the work calendar, so meetings stop landing
-on them. Runs a few times a day on weekdays and is off by default.
-
-1. `family_calendar.read()` fetches `HOLDS_DAYS` days from iCloud over CalDAV,
-   recurring events expanded. It starts at midnight today, because an event that
-   ended this morning can still be part of a hold that is running. A failure
-   raises: a calendar that could not be read must not look like a free one, because
-   a free calendar is what removes holds.
-2. `holds.busy_spans()` keeps the timed events that are busy. All-day events,
-   events marked free (`TRANSP` transparent) and cancelled ones block nothing.
-3. `holds.plan()` clips them to `HOLDS_WORK_HOURS` on weekdays and merges what
-   overlaps or touches. On `HOLDS_OFFICE_DAYS` it adds a hold from
-   `HOLDS_OFFICE_STOP` to the end of the day. A hold that is over is left alone.
-4. `holds.diff()` compares the plan with `work_hold`, the holds the bot recorded
-   making. When they match, the job ends there, with no browser and no sign-in.
-5. Under `HOLDS_DRY_RUN` the plan goes to Slack once per change and nothing else
-   happens.
-6. Otherwise `reconcile()` works through Outlook Web one week at a time, behind the
-   browser lock and through the same `open_session()` and `read_week()` sign-in as
-   `classify`. It reads the week first, makes each missing hold from the compose
-   deeplink and saves it, and deletes each stale one from the week view. Every
-   write counts only once a fresh read of the week agrees.
-
-A hold carries `HOLDS_SUBJECT` and nothing else. Nothing from a family event (its
-summary, place or notes) reaches Outlook, Slack or the logs.
-
-The guards, in the order they act:
-
-- **Only holds the bot made are deleted.** An event that was already there with
-  the same subject and times is recorded as made by hand: it counts as there, so no
-  later run opens a browser for it, and it is never deleted.
-- **The record goes before the click.** A hold is recorded before Save and
-  confirmed once the week view shows it. While one stays unconfirmed, nothing
-  more is made: the compose link may have put it at the wrong time, and making
-  more would make more of those. `holds --forget-unconfirmed` lifts that after
-  a human has looked. A record is forgotten before its delete click, so a delete
-  that fails is never tried again on whatever is left.
-- **An empty answer removes nothing.** A family calendar that comes back with no
-  events at all keeps every hold, and a week that shows no events at all is not
-  trusted to say which holds are gone.
-
-!!! warning "Not run against the real Outlook yet"
-    The compose deeplink, the Save and Delete buttons and the Private toggle
-    have only met fakes. Every one of them raises when it is not where it is
-    expected, instead of guessing, and the dry run is the default. Watch the first
-    live run.
-
 ### Alerts
 
 `alerts.alert()` posts straight to the Slack channel and never raises. It does not
@@ -349,13 +297,6 @@ can never be replayed against different content.
 Socket Mode redelivers on reconnect. Every handler opens by inserting a dedupe
 key; zero rows affected means Slack replayed the event. Without this, a
 reconnect during an approval could submit the same declaration twice.
-
-### `work_hold`
-
-One row per hold the bot made or clicked Save for, keyed by subject, start and
-end. `confirmed_at` stays null until the week view shows the hold. `by_hand` marks
-an event that was there already: it counts as present and is never deleted. Rows
-for holds that are over are deleted at the start of each run.
 
 ### `browser_lock()`
 
