@@ -118,6 +118,15 @@ CREATE TABLE IF NOT EXISTS work_hold (
     created_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (subject, starts_at, ends_at)
 );
+
+-- Yearly documents fetched from InSite and handed on, so one is fetched once.
+CREATE TABLE IF NOT EXISTS fetched_document (
+    kind        text        NOT NULL,
+    year        integer     NOT NULL,
+    sha256      text        NOT NULL,
+    fetched_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (kind, year)
+);
 """
 
 #: Namespaced advisory-lock id. Browser jobs must not overlap: two concurrent
@@ -620,3 +629,18 @@ def forget_unconfirmed_holds(conn: psycopg.Connection) -> int:
         count = cur.rowcount
     conn.commit()
     return count
+
+
+def document_fetched(conn: psycopg.Connection, kind: str, year: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM fetched_document WHERE kind = %s AND year = %s", (kind, year))
+        return cur.fetchone() is not None
+
+
+def record_document(conn: psycopg.Connection, kind: str, year: int, sha256: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO fetched_document (kind, year, sha256) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+            (kind, year, sha256),
+        )
+    conn.commit()

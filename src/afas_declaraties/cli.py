@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import contextlib
+import hashlib
 import logging
 import os
 import signal
@@ -16,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from . import calendar_mcp, family_calendar, holds, store
+from . import calendar_mcp, documents, family_calendar, holds, store
 from .alerts import alert, notify
 from .calendar_owa import read_week
 from .classify import ClassifierConfig, classify_day
@@ -50,7 +51,7 @@ _UNSETTLED_STATES = {"in_flight", "needs_reconciliation"}
 #: A card is out and the next move is a human's.
 _WAITING_STATES = {"awaiting_approval", "approved", "rejected"}
 #: The commands a schedule runs, so nobody is watching their terminal.
-_JOBS = {"classify", "digest", "build", "submit", "holds"}
+_JOBS = {"classify", "digest", "build", "submit", "holds", "jaaropgaaf"}
 
 
 def _classifier(cfg: Config) -> ClassifierConfig:
@@ -915,9 +916,82 @@ def _apply_holds(cfg: Config, conn, rules: holds.Rules, make, remove, unconfirme
     return 0 if ok else 1
 
 
+def cmd_jaaropgaaf(cfg: Config, args) -> int:
+    """Last year's jaaropgaaf from InSite into the family tax pack.
+
+    ``--list`` posts the links that look like payroll documents, on
+    DOCUMENTS_PAGE_PATH or the portal's start page, to find that page once.
+    Until DOCUMENTS_PAGE_PATH is set, a scheduled run does the same, once a year.
+    Scheduled daily from January to March; once the year's file is handed on it
+    signs in no more.
+    """
+    year = args.year or date.today().year - 1
+    listing = args.list or not cfg.documents_page
+    if not listing:
+        cfg.require_tax_intake()
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        if not args.list and (
+            store.document_fetched(conn, "jaaropgaaf", year)
+            or (listing and store.interaction_seen(conn, f"alert:jaaropgaaf-links:{year}"))
+        ):
+            logger.info("jaaropgaaf: nothing to do for %s", year)
+            return 0
+        with store.browser_lock(conn) as got, contextlib.ExitStack() as stack:
+            if not got:
+                return _lock_held(cfg, "jaaropgaaf")
+            page = _portal(cfg, stack, "jaaropgaaf", "so nothing was fetched")
+            if page is None:
+                return 1
+            if cfg.documents_page:
+                page.goto(
+                    f"https://{cfg.insite_host}{cfg.documents_page}",
+                    wait_until="domcontentloaded",
+                    timeout=60_000,
+                )
+                # InSite fills its lists after the page has loaded.
+                page.wait_for_timeout(5_000)
+            found = documents.links(page)
+            if listing:
+                shown = [f"- {t or '(no text)'}: {h}" for t, h in documents.likely(found)][:40]
+                text = "InSite links that look like payroll documents:\n" + (
+                    "\n".join(shown) or "none"
+                )
+                if not cfg.documents_page:
+                    text += "\nSet DOCUMENTS_PAGE_PATH to the page that lists the jaaropgaaf."
+                if args.list:
+                    notify(cfg, text)
+                else:
+                    _alert_once(cfg, conn, f"jaaropgaaf-links:{year}", text, post=notify)
+                return 0
+            target = documents.pick(found, year)
+            if target is None:
+                logger.info("jaaropgaaf: no %s link on the page yet", year)
+                if date.today().month >= 3:
+                    shown = [f"- {t or '(no text)'}: {h}" for t, h in documents.likely(found)][:40]
+                    _alert_once(
+                        cfg,
+                        conn,
+                        f"jaaropgaaf-missing:{year}",
+                        f"No {year} jaaropgaaf link matched on DOCUMENTS_PAGE_PATH:\n"
+                        + ("\n".join(shown) or "none"),
+                    )
+                return 0
+            data = documents.fetch(page, target[1])
+        name = f"Jaaropgaaf {year} (AFAS).pdf"
+        status = documents.deliver(
+            cfg.tax_intake_url, cfg.tax_intake_token, year, cfg.tax_intake_item, name, data
+        )
+        store.record_document(conn, "jaaropgaaf", year, hashlib.sha256(data).hexdigest())
+    notify(cfg, f"The {year} jaaropgaaf is in the tax pack ({len(data) // 1024} KB, {status}).")
+    return 0
+
+
 def _terminated(cfg: Config, command: str) -> None:
     """A deadline or a drain kills the pod with no exception to catch."""
-    check = "the work calendar" if command == "holds" else "that AFAS is right"
+    check = {"holds": "the work calendar", "jaaropgaaf": "the tax pack"}.get(
+        command, "that AFAS is right"
+    )
     alert(cfg, f"`{command}` was stopped (deadline or node gone). Check {check}.")
     os._exit(143)
 
@@ -961,6 +1035,15 @@ def main(argv: list[str] | None = None) -> int:
         help="after checking Outlook, let holds be made again",
     )
     p.set_defaults(func=cmd_holds)
+
+    p = sub.add_parser("jaaropgaaf", help="fetch last year's jaaropgaaf into the family tax pack")
+    p.add_argument("--year", type=int, help="tax year (default: last year)")
+    p.add_argument(
+        "--list",
+        action="store_true",
+        help="post the document links InSite shows, and fetch nothing",
+    )
+    p.set_defaults(func=cmd_jaaropgaaf)
 
     p = sub.add_parser("override", help="record a human decision for one day")
     p.add_argument("day")

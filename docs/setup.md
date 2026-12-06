@@ -41,6 +41,10 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `HOLDS_OFFICE_DAYS` | no | - | Office days, e.g. `mon,thu`. From `HOLDS_OFFICE_STOP` to the end of the work day is held on them. |
 | `HOLDS_OFFICE_STOP` | no | `16:30` | When the trip home starts on an office day. |
 | `HOLDS_SUBJECT` | no | `Busy` | The only text a hold carries. Keep it generic. |
+| `DOCUMENTS_PAGE_PATH` | for jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf. Find it with `jaaropgaaf --list`. |
+| `TAX_INTAKE_URL` | for jaaropgaaf | - | The tax pack's intake endpoint. |
+| `TAX_INTAKE_TOKEN` | for jaaropgaaf | - | Bearer token the intake checks. A credential. |
+| `TAX_INTAKE_ITEM` | no | `jaaropgaaf-afas` | The tax pack checklist item the file fills. |
 
 Nothing here has a tenant-specific default. `Config.from_env()` is a frozen
 dataclass built once at startup, and a missing required value is a clean exit

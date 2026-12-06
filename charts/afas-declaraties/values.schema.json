@@ -244,6 +244,15 @@
           "type": "string",
           "description": "Display name of the iCloud calendar the holds are read from."
         },
+        "taxIntakeUrl": {
+          "type": "string",
+          "description": "The tax pack's intake endpoint the jaaropgaaf is posted to."
+        },
+        "taxIntakeItem": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The tax pack checklist item the jaaropgaaf fills."
+        },
         "extra": {
           "type": "object",
           "description": "Verbatim extra ConfigMap keys.",

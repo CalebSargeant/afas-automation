@@ -155,6 +155,12 @@ config:
   # The iCloud calendar's display name. ICLOUD_USERNAME and ICLOUD_APP_PASSWORD
   # come from externalSecret.data.
   familyCalendar: ""
+  # The jaaropgaaf job posts the file to this tax pack intake, with
+  # TAX_INTAKE_TOKEN from the Secret. DOCUMENTS_PAGE_PATH, the InSite page that
+  # lists it, is employer-chosen like the other page slugs, so it comes from the
+  # vault through externalSecret.data (find it with `jaaropgaaf --list`).
+  taxIntakeUrl: ""
+  taxIntakeItem: jaaropgaaf-afas
 
   # Free-form extra ConfigMap keys: KEY: value, rendered verbatim.
   extra: {}
@@ -427,6 +433,34 @@ jobs:
       - afas_declaraties.cli
     args:
       - holds
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1536Mi
+
+  # Daily in January to March: fetch last year's jaaropgaaf from InSite into the
+  # family tax pack. Once that year's file is handed on it signs in no more. It
+  # signs in like classify does: give it the same nodeSelector.
+  jaaropgaaf:
+    enabled: false
+    schedule: "0 9 * 1-3 *"
+    timeZone: Europe/Amsterdam
+    browser: true
+    concurrencyPolicy: Forbid
+    startingDeadlineSeconds: 600
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 3
+    backoffLimit: 0
+    activeDeadlineSeconds: 900
+    command:
+      - python
+      - -m
+      - afas_declaraties.cli
+    args:
+      - jaaropgaaf
     resources:
       requests:
         cpu: 300m
