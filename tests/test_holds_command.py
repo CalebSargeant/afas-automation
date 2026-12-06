@@ -45,13 +45,23 @@ def dentist(start: str = "090000", end: str = "100000") -> list:
     return Calendar.from_ical(text).walk("VEVENT")
 
 
-def row(start: datetime, end: datetime, confirmed=True) -> dict:
+def row(start: datetime, end: datetime, confirmed=True, by_hand=False) -> dict:
     return {
         "subject": "Busy",
         "starts_at": start,
         "ends_at": end,
         "confirmed_at": start if confirmed else None,
+        "by_hand": by_hand,
     }
+
+
+def calendar_read(events):
+    """Answers the way CalDAV does: only events that overlap the window asked for."""
+
+    def read(username, password, name, start, end):
+        return [e for e in events if e["DTEND"].dt > start and e["DTSTART"].dt < end]
+
+    return read
 
 
 class FakeStore:
@@ -73,8 +83,8 @@ class FakeStore:
     def holds_between(self, conn, start, end):
         return [r for r in self.rows if r["ends_at"] > start and r["starts_at"] < end]
 
-    def remember_hold(self, conn, hold):
-        self.calls.append(("remember", hold))
+    def remember_hold(self, conn, hold, by_hand=False):
+        self.calls.append(("by hand" if by_hand else "remember", hold))
 
     def confirm_hold(self, conn, hold):
         self.calls.append(("confirm", hold))
@@ -187,6 +197,26 @@ def test_a_hold_that_is_over_is_left_alone(cfg, world, monkeypatch):
     monkeypatch.setattr(cli, "store", FakeStore())
     assert run(cfg) == 0
     assert world.told == []
+
+
+def test_a_running_hold_keeps_the_events_that_ended_this_morning(cfg, world, monkeypatch):
+    monkeypatch.setattr(cli, "datetime", frozen(at(12, 30)))
+    events = [*dentist("110000", "120000"), *dentist("120000", "130000")]
+    monkeypatch.setattr(cli.family_calendar, "read", calendar_read(events))
+    monkeypatch.setattr(cli, "store", FakeStore([row(at(11), at(13))]))
+    cfg.holds_dry_run = False
+    assert run(cfg) == 0
+    assert world.sessions == 0 and world.told == []
+
+
+def test_a_hand_made_event_needs_no_browser_and_is_only_forgotten(cfg, world, monkeypatch):
+    stale = row(at(14), at(15), by_hand=True)
+    store = FakeStore([row(at(9), at(10), by_hand=True), stale])
+    monkeypatch.setattr(cli, "store", store)
+    cfg.holds_dry_run = False
+    assert run(cfg) == 0
+    assert store.calls == [("forget", holds.Hold(at(14), at(15), "Busy"))]
+    assert world.sessions == 0 and world.told == []
 
 
 def test_an_empty_family_calendar_removes_nothing(cfg, world, monkeypatch):

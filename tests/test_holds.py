@@ -187,8 +187,8 @@ class FakeLedger:
     def __init__(self):
         self.calls: list[tuple] = []
 
-    def remember(self, h):
-        self.calls.append(("remember", h))
+    def remember(self, h, by_hand=False):
+        self.calls.append(("by hand" if by_hand else "remember", h))
 
     def confirm(self, h):
         self.calls.append(("confirm", h))
@@ -217,10 +217,10 @@ def test_reconcile_makes_missing_holds_and_removes_stale_ones_it_recorded():
     assert outlook.weeks[MON] == {new, theirs}
 
 
-def test_a_hold_already_in_outlook_is_neither_made_again_nor_recorded():
+def test_an_event_already_in_outlook_is_not_made_again_and_is_recorded_as_hand_made():
     there = hold(MON, "09:00", "10:00")
     outcome, outlook, ledger = reconcile([there], outlook=FakeOutlook({MON: {there}}))
-    assert outcome.made == [] and ledger.calls == []
+    assert outcome.made == [] and ledger.calls == [("by hand", there)]
     assert [c for c in outlook.calls if c[0] == "create"] == []
 
 

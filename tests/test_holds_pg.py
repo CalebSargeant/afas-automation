@@ -52,6 +52,13 @@ def test_a_hold_is_unconfirmed_until_confirmed_then_forgotten(conn):
     assert store.holds_between(conn, at(0), at(23)) == []
 
 
+def test_a_hand_made_event_is_recorded_confirmed_and_survives_the_reset(conn):
+    store.remember_hold(conn, Hold(at(9), at(10), "Busy"), by_hand=True)
+    [row] = store.holds_between(conn, at(0), at(23))
+    assert row["by_hand"] is True and row["confirmed_at"] is not None
+    assert store.forget_unconfirmed_holds(conn) == 0
+
+
 def test_only_holds_still_running_in_the_window_come_back(conn):
     for h in (8, 12, 16):
         store.remember_hold(conn, Hold(at(h), at(h + 1), "Busy"))

@@ -113,6 +113,8 @@ CREATE TABLE IF NOT EXISTS work_hold (
     ends_at       timestamptz NOT NULL,
     -- Null from the Save click until the week view shows the hold.
     confirmed_at  timestamptz,
+    -- Already in the calendar when the bot came to make it. Counts as there, never deleted.
+    by_hand       boolean     NOT NULL DEFAULT false,
     created_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (subject, starts_at, ends_at)
 );
@@ -563,20 +565,24 @@ def holds_between(conn: psycopg.Connection, start: datetime, end: datetime) -> l
     """Holds the bot made or clicked Save for, running at some point in ``start..end``."""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT subject, starts_at, ends_at, confirmed_at FROM work_hold
+            """SELECT subject, starts_at, ends_at, confirmed_at, by_hand FROM work_hold
                WHERE ends_at > %s AND starts_at < %s ORDER BY starts_at""",
             (start, end),
         )
         return cur.fetchall()
 
 
-def remember_hold(conn: psycopg.Connection, hold) -> None:
-    """Written before Save, so a run that dies mid-click still knows what it may have made."""
+def remember_hold(conn: psycopg.Connection, hold, by_hand: bool = False) -> None:
+    """Written before Save, so a run that dies mid-click still knows what it may have made.
+
+    ``by_hand`` is an event that was there already: confirmed as it is, never deleted.
+    """
     with conn.cursor() as cur:
         cur.execute(
-            """INSERT INTO work_hold (subject, starts_at, ends_at) VALUES (%s, %s, %s)
+            """INSERT INTO work_hold (subject, starts_at, ends_at, confirmed_at, by_hand)
+               VALUES (%s, %s, %s, CASE WHEN %s THEN now() END, %s)
                ON CONFLICT DO NOTHING""",
-            (hold.subject, hold.start, hold.end),
+            (hold.subject, hold.start, hold.end, by_hand, by_hand),
         )
     conn.commit()
 

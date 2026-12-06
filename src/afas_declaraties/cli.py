@@ -819,10 +819,12 @@ def cmd_holds(cfg: Config, args) -> int:
     rules = _rules(cfg)
     days = args.days or cfg.holds_days
     now = datetime.now(rules.tz)
-    end = datetime.combine(now.date() + timedelta(days=days), time.min, rules.tz)
+    today = datetime.combine(now.date(), time.min, rules.tz)
+    end = today + timedelta(days=days)
+    # From midnight: an event that ended this morning can still be part of a hold running now.
     # Raises on failure: a calendar that could not be read must not look like a free one.
     events = family_calendar.read(
-        cfg.icloud_username, cfg.icloud_app_password, cfg.family_calendar, now, end
+        cfg.icloud_username, cfg.icloud_app_password, cfg.family_calendar, today, end
     )
     busy = holds.busy_spans(events, rules.tz)
     desired = [h for h in holds.plan(busy, now.date(), days, rules) if h.end > now]
@@ -833,6 +835,7 @@ def cmd_holds(cfg: Config, args) -> int:
         rows = store.holds_between(conn, now, end)
         recorded = [_hold(r, rules.tz) for r in rows]
         unconfirmed = [_hold(r, rules.tz) for r in rows if r["confirmed_at"] is None]
+        by_hand = {_hold(r, rules.tz) for r in rows if r["by_hand"]}
         make, remove = holds.diff(desired, recorded)
         if remove and not events:
             # An empty answer reads the same as a broken one, and only a real one removes holds.
@@ -845,6 +848,10 @@ def cmd_holds(cfg: Config, args) -> int:
                 post=notify,
             )
             remove = []
+        for hold in [h for h in remove if h in by_hand]:
+            # Not the bot's to delete, and forgetting it needs no browser.
+            store.forget_hold(conn, hold)
+        remove = [h for h in remove if h not in by_hand]
         if not (make or remove or unconfirmed):
             logger.info("holds: the work calendar carries all %d hold(s) already", len(desired))
             return 0

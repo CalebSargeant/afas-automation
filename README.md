@@ -121,8 +121,8 @@ note of a family event is copied into the corporate calendar, Slack or the logs.
 
 The Microsoft 365 connector only reads, so holds are written through Outlook Web
 with the same browser session and sign-in as everything else. The ledger records
-each hold the bot makes, and only a recorded hold is ever deleted; an event made
-by hand is left alone even when it has the same subject. The job opens a browser
+each hold the bot makes, and only those are ever deleted; an event made by hand is
+left alone even when it has the same subject and times. The job opens a browser
 only when the plan differs from that record. `HOLDS_DRY_RUN=true` is the default:
 it posts the plan to Slack once per change and touches nothing in Outlook.
 

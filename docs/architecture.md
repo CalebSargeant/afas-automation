@@ -178,9 +178,11 @@ step into AFAS stays manual, which is the thing the pipeline exists to remove.
 Shows family appointments as Busy in the work calendar, so meetings stop landing
 on them. Runs a few times a day on weekdays and is off by default.
 
-1. `family_calendar.read()` fetches the next `HOLDS_DAYS` from iCloud over CalDAV,
-   recurring events expanded. A failure raises: a calendar that could not be read
-   must not look like a free one, because a free calendar is what removes holds.
+1. `family_calendar.read()` fetches `HOLDS_DAYS` days from iCloud over CalDAV,
+   recurring events expanded. It starts at midnight today, because an event that
+   ended this morning can still be part of a hold that is running. A failure
+   raises: a calendar that could not be read must not look like a free one, because
+   a free calendar is what removes holds.
 2. `holds.busy_spans()` keeps the timed events that are busy. All-day events,
    events marked free (`TRANSP` transparent) and cancelled ones block nothing.
 3. `holds.plan()` clips them to `HOLDS_WORK_HOURS` on weekdays and merges what
@@ -201,8 +203,9 @@ summary, place or notes) reaches Outlook, Slack or the logs.
 
 The guards, in the order they act:
 
-- **Only recorded holds are deleted.** A hand-made event with the same subject
-  and times is never touched, and is not made a second time either.
+- **Only holds the bot made are deleted.** An event that was already there with
+  the same subject and times is recorded as made by hand: it counts as there, so no
+  later run opens a browser for it, and it is never deleted.
 - **The record goes before the click.** A hold is recorded before Save and
   confirmed once the week view shows it. While one stays unconfirmed, nothing
   more is made: the compose link may have put it at the wrong time, and making
@@ -349,8 +352,9 @@ reconnect during an approval could submit the same declaration twice.
 ### `work_hold`
 
 One row per hold the bot made or clicked Save for, keyed by subject, start and
-end. `confirmed_at` stays null until the week view shows the hold. Rows for holds
-that are over are deleted at the start of each run.
+end. `confirmed_at` stays null until the week view shows the hold. `by_hand` marks
+an event that was there already: it counts as present and is never deleted. Rows
+for holds that are over are deleted at the start of each run.
 
 ### `browser_lock()`
 

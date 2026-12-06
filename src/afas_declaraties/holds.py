@@ -162,7 +162,7 @@ class Outlook(Protocol):
 
 
 class Ledger(Protocol):
-    def remember(self, hold: Hold) -> None: ...
+    def remember(self, hold: Hold, by_hand: bool = False) -> None: ...
     def confirm(self, hold: Hold) -> None: ...
     def forget(self, hold: Hold) -> None: ...
 
@@ -187,7 +187,9 @@ def reconcile(
     Nothing is deleted unless the ledger recorded the bot making it, and the record
     goes before the click, so a delete that fails half-way is never tried again on
     whatever is left. A hold is recorded before Save, unconfirmed, and confirmed once
-    the week view shows it; while one stays unconfirmed nothing more is made.
+    the week view shows it; while one stays unconfirmed nothing more is made. An
+    event that was there already is recorded as made by hand: it counts as there,
+    so no run opens a browser for it again, and it is never deleted.
     """
     weeks: dict[date, tuple[list[Hold], list[Hold], list[Hold]]] = {}
     for slot, group in enumerate((unconfirmed, make, remove)):
@@ -210,8 +212,8 @@ def reconcile(
                 raise Unconfirmed(hold, tz)
             ledger.confirm(hold)
         for hold in adds:
-            # The same subject at the same times is already there. Not the bot's to record.
             if hold in seen:
+                ledger.remember(hold, by_hand=True)
                 continue
             ledger.remember(hold)
             outlook.create(hold)
