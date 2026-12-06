@@ -1,7 +1,7 @@
 # Architecture map
 
 Python package `src/afas_declaraties/`, entrypoint `python -m afas_declaraties.cli`.
-Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`.
+Commands: `classify`, `digest`, `build`, `submit`, `holds`, `slackd`, `override`.
 `submit` is LIVE when `DRY_RUN=false` -- it clicks the irreversible
 *Declaratie insturen* action against the live portal.
 
@@ -23,6 +23,9 @@ Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`.
 | `readback.py` | What AFAS holds. `read_lines()` walks every page of *Mijn declaraties*, `parse_lines()` is pure and raises `PortalChanged` on anything it cannot read, `position()` sorts days into filed / draft / absent / conflict. Build and submit trust this over the ledger. `complete()` refuses a read missing a day the ledger has as submitted; reads that decide go through it, reads that confirm a click do not. | Playwright |
 | `alerts.py` | `alert()` / `notify()` post straight to Slack, never raise and never touch the database, because a dead database is something they have to report. | Slack |
 | `store.py` | The claim ledger on the shared CNPG Postgres. Raw SQL, idempotent DDL, no ORM. `claim_day` is keyed by **date**, so a day physically cannot hold both a commute and a WFH claim. `browser_lock()` is a `pg_try_advisory_lock`. `lines_digest()` binds a Slack approval to exact content. `claim_slack_interaction()` dedupes Socket Mode redeliveries. | Postgres |
+| `holds.py` | Work calendar holds, pure: `busy_spans()` (timed, busy family events only), `plan()` (weekdays, clipped to work hours, merged, office-day stop), `diff()` against the ledger, `reconcile()` with Outlook and the ledger injected. Only a hold the bot made is ever deleted; a matching event already there is recorded `by_hand`. | none |
+| `family_calendar.py` | Reads the iCloud family calendar over CalDAV, recurring events expanded. Raises rather than return an empty calendar. | CalDAV |
+| `owa_holds.py` | `OutlookHolds`: finds holds by `parse_hold_label()` in the week view, makes them from the compose deeplink (`compose_url()`), deletes them from the week view, and reads the week again after every write. Not yet run against the real Outlook. | Playwright |
 | `slack_blocks.py` | Block Kit builders: `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. | none |
 | `slackd.py` | Socket Mode app. Acks first, writes one row, touches the `/tmp/healthy` heartbeat. Never drives Playwright. | Slack, Postgres |
 
@@ -80,7 +83,8 @@ are gitignored and `.dockerignore`d.
 Image `ghcr.io/calebsargeant/afas-declaraties`, `linux/arm64` (+ amd64). Helm
 chart in-repo at `charts/afas-declaraties/`. CronJobs `classify` (23:30 nightly),
 `digest` (Fri 16:00), `build` (daily 06:00, browser only when a month has work),
-`submit` (daily 07:00), all Europe/Amsterdam,
+`submit` (daily 07:00), `holds` (weekdays 07:30/12:30/16:30, off by default), all
+Europe/Amsterdam,
 `concurrencyPolicy: Forbid`, `backoffLimit: 0`. Deployment `slackd`, exactly 1
 replica, `Recreate`, no Service, no Ingress (Socket Mode dials out), exec probe
 on `/tmp/healthy`. Secrets via External Secrets Operator; non-secret config in a
