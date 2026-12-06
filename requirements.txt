@@ -14,7 +14,7 @@
 
 # --- direct ---
 playwright==1.64.1            # bundles Chromium 156.0.8078.4
-psycopg[binary]==3.3.7
+psycopg[binary]==3.3.9
 slack-bolt==1.30.0
 websockets==17.4
 caldav==3.7.0
@@ -31,14 +31,14 @@ icalendar-searcher==1.3.0     # caldav
 jh2==5.0.15                   # urllib3-future
 lxml==6.2.1                   # caldav
 niquests==3.21.3              # caldav
-psycopg-binary==3.3.7         # the [binary] extra of psycopg
+psycopg-binary==3.3.9         # the [binary] extra of psycopg
 pyee==13.0.1                  # playwright
-python-dateutil==2.9.0.post0  # caldav, icalendar
+python-dateutil==4.0.0  # caldav, icalendar
 pyyaml==6.0.4                 # caldav
 qh3==2.1.0                    # urllib3-future
 recurring-ical-events==3.8.2  # caldav
 six==1.17.0                   # python-dateutil
-slack-sdk==3.46.0             # slack_bolt
+slack-sdk==3.48.0             # slack_bolt
 typing_extensions==4.16.0     # psycopg, pyee, icalendar
 tzdata==2026.6                # icalendar
 urllib3-future==2.25.908      # niquests
