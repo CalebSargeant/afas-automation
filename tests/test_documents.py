@@ -201,7 +201,45 @@ def test_list_posts_links_and_fetches_nothing(world, monkeypatch):
 def test_not_there_yet_waits_for_tomorrow(world, monkeypatch):
     s = Store()
     monkeypatch.setattr(cli, "store", s)
+    _today(monkeypatch, 2)
     assert cli.cmd_jaaropgaaf(cfg(), run(year=2024)) == 0 and not world.posted and not s.recorded
+
+
+def _today(monkeypatch, month):
+    class Pinned(cli.date):
+        @classmethod
+        def today(cls):
+            return cls(2026, month, 10)
+
+    monkeypatch.setattr(cli, "date", Pinned)
+
+
+def test_no_match_by_march_says_so_once(world, monkeypatch):
+    s = Store()
+    monkeypatch.setattr(cli, "store", s)
+    alerts = []
+    monkeypatch.setattr(cli, "alert", lambda c, text: alerts.append(text) or True)
+    _today(monkeypatch, 2)
+    assert cli.cmd_jaaropgaaf(cfg(), run(year=2024)) == 0 and not alerts, "February: still early"
+    _today(monkeypatch, 3)
+    for _ in range(2):
+        assert cli.cmd_jaaropgaaf(cfg(), run(year=2024)) == 0
+    assert len(alerts) == 1 and "No 2024 jaaropgaaf link matched" in alerts[0]
+    assert not world.posted and not s.recorded
+
+
+def test_list_ignores_a_file_that_is_already_in(world, monkeypatch):
+    monkeypatch.setattr(cli, "store", Store(fetched=True))
+    assert cli.cmd_jaaropgaaf(cfg(), run(list=True)) == 0
+    assert "Jaaropgaaf 2025" in world.told[-1] and not world.posted
+
+
+def test_a_killed_jaaropgaaf_points_at_the_tax_pack(monkeypatch):
+    said = []
+    monkeypatch.setattr(cli, "alert", lambda c, text: said.append(text) or True)
+    monkeypatch.setattr(cli.os, "_exit", lambda code: None)
+    cli._terminated(cfg(), "jaaropgaaf")
+    assert "Check the tax pack." in said[0]
 
 
 def test_without_the_page_it_lists_once_a_year(world, monkeypatch):

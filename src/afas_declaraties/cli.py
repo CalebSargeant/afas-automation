@@ -931,10 +931,9 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
         cfg.require_tax_intake()
     with store.connect(cfg.database_url) as conn:
         store.ensure_schema(conn)
-        if store.document_fetched(conn, "jaaropgaaf", year) or (
-            not args.list
-            and listing
-            and store.interaction_seen(conn, f"alert:jaaropgaaf-links:{year}")
+        if not args.list and (
+            store.document_fetched(conn, "jaaropgaaf", year)
+            or (listing and store.interaction_seen(conn, f"alert:jaaropgaaf-links:{year}"))
         ):
             logger.info("jaaropgaaf: nothing to do for %s", year)
             return 0
@@ -968,6 +967,15 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
             target = documents.pick(found, year)
             if target is None:
                 logger.info("jaaropgaaf: no %s link on the page yet", year)
+                if date.today().month >= 3:
+                    shown = [f"- {t or '(no text)'}: {h}" for t, h in documents.likely(found)][:40]
+                    _alert_once(
+                        cfg,
+                        conn,
+                        f"jaaropgaaf-missing:{year}",
+                        f"No {year} jaaropgaaf link matched on DOCUMENTS_PAGE_PATH:\n"
+                        + ("\n".join(shown) or "none"),
+                    )
                 return 0
             data = documents.fetch(page, target[1])
         name = f"Jaaropgaaf {year} (AFAS).pdf"
@@ -981,7 +989,9 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
 
 def _terminated(cfg: Config, command: str) -> None:
     """A deadline or a drain kills the pod with no exception to catch."""
-    check = "the work calendar" if command == "holds" else "that AFAS is right"
+    check = {"holds": "the work calendar", "jaaropgaaf": "the tax pack"}.get(
+        command, "that AFAS is right"
+    )
     alert(cfg, f"`{command}` was stopped (deadline or node gone). Check {check}.")
     os._exit(143)
 
