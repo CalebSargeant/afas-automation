@@ -105,7 +105,13 @@ def test_deliver_posts_the_file_with_the_token():
 
 class Store:
     def __init__(self, fetched=False):
-        self.fetched, self.recorded = fetched, []
+        self.fetched, self.recorded, self.said = fetched, [], set()
+
+    def interaction_seen(self, conn, key):
+        return key in self.said
+
+    def claim_slack_interaction(self, conn, key, kind, actor):
+        self.said.add(key)
 
     @contextmanager
     def connect(self, dsn):
@@ -191,3 +197,13 @@ def test_not_there_yet_waits_for_tomorrow(world, monkeypatch):
     s = Store()
     monkeypatch.setattr(cli, "store", s)
     assert cli.cmd_jaaropgaaf(cfg(), run(year=2024)) == 0 and not world.posted and not s.recorded
+
+
+def test_without_the_page_it_lists_once_a_year(world, monkeypatch):
+    s = Store()
+    monkeypatch.setattr(cli, "store", s)
+    unset = SimpleNamespace(**{**cfg().__dict__, "documents_page": ""})
+    for _ in range(2):
+        assert cli.cmd_jaaropgaaf(unset, run()) == 0
+    assert len(world.told) == 1 and "Set DOCUMENTS_PAGE_PATH" in world.told[0]
+    assert world.sessions == 1 and not world.posted and world.visited == [], "the start page, once"

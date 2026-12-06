@@ -921,16 +921,22 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
 
     ``--list`` posts the links that look like payroll documents, on
     DOCUMENTS_PAGE_PATH or the portal's start page, to find that page once.
+    Until DOCUMENTS_PAGE_PATH is set, a scheduled run does the same, once a year.
     Scheduled daily from January to March; once the year's file is handed on it
     signs in no more.
     """
     year = args.year or date.today().year - 1
-    if not args.list:
+    listing = args.list or not cfg.documents_page
+    if not listing:
         cfg.require_tax_intake()
     with store.connect(cfg.database_url) as conn:
         store.ensure_schema(conn)
-        if not args.list and store.document_fetched(conn, "jaaropgaaf", year):
-            logger.info("jaaropgaaf: %s is in the tax pack already", year)
+        if store.document_fetched(conn, "jaaropgaaf", year) or (
+            not args.list
+            and listing
+            and store.interaction_seen(conn, f"alert:jaaropgaaf-links:{year}")
+        ):
+            logger.info("jaaropgaaf: nothing to do for %s", year)
             return 0
         with store.browser_lock(conn) as got, contextlib.ExitStack() as stack:
             if not got:
@@ -947,13 +953,17 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
                 # InSite fills its lists after the page has loaded.
                 page.wait_for_timeout(5_000)
             found = documents.links(page)
-            if args.list:
+            if listing:
                 shown = [f"- {t or '(no text)'}: {h}" for t, h in documents.likely(found)][:40]
-                notify(
-                    cfg,
-                    "InSite links that look like payroll documents:\n"
-                    + ("\n".join(shown) or "none"),
+                text = "InSite links that look like payroll documents:\n" + (
+                    "\n".join(shown) or "none"
                 )
+                if not cfg.documents_page:
+                    text += "\nSet DOCUMENTS_PAGE_PATH to the page that lists the jaaropgaaf."
+                if args.list:
+                    notify(cfg, text)
+                else:
+                    _alert_once(cfg, conn, f"jaaropgaaf-links:{year}", text, post=notify)
                 return 0
             target = documents.pick(found, year)
             if target is None:

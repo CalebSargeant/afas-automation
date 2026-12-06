@@ -134,7 +134,8 @@ year's over the same browser session. It posts the PDF to a tax pack's intake
 (`TAX_INTAKE_URL`, with `TAX_INTAKE_TOKEN`) and stops signing in once that year's
 file is handed on. Which page and link hold it differs per employer: run
 `jaaropgaaf --list` once, which posts the links that look like payroll documents
-to Slack and fetches nothing, then set `DOCUMENTS_PAGE_PATH`.
+to Slack and fetches nothing, then set `DOCUMENTS_PAGE_PATH`. Until it is set, the
+scheduled run does that listing itself, once a year, and then waits.
 
 ### When something goes wrong
 
