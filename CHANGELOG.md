@@ -2,6 +2,29 @@
 
 <!-- version list -->
 
+## v1.7.0 (2026-12-06)
+
+### Bug Fixes
+
+- **jaaropgaaf**: Alert on a crash, match the year next to the word, take the page from the vault
+  ([#48](https://github.com/CalebSargeant/afas-automation/pull/48),
+  [`4a075be`](https://github.com/CalebSargeant/afas-automation/commit/4a075beb33b7ad57c018871998d2b67033bd93ee))
+
+- **jaaropgaaf**: Say once in March when no link matches, let --list run after the file is in, name
+  the tax pack on a kill ([#48](https://github.com/CalebSargeant/afas-automation/pull/48),
+  [`4a075be`](https://github.com/CalebSargeant/afas-automation/commit/4a075beb33b7ad57c018871998d2b67033bd93ee))
+
+### Features
+
+- Fetch the yearly jaaropgaaf from InSite into a tax pack
+  ([#48](https://github.com/CalebSargeant/afas-automation/pull/48),
+  [`4a075be`](https://github.com/CalebSargeant/afas-automation/commit/4a075beb33b7ad57c018871998d2b67033bd93ee))
+
+- List InSite's document links once a year until the page is set
+  ([#48](https://github.com/CalebSargeant/afas-automation/pull/48),
+  [`4a075be`](https://github.com/CalebSargeant/afas-automation/commit/4a075beb33b7ad57c018871998d2b67033bd93ee))
+
+
 ## v1.6.0 (2026-12-06)
 
 ### Bug Fixes
