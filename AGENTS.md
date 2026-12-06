@@ -30,7 +30,7 @@ Layout:
 
 - `src/afas_declaraties/` - the package. Entrypoint module `afas_declaraties.cli`,
   invoked as `python -m afas_declaraties.cli <command>`.
-  Commands: `classify`, `digest`, `build`, `submit`, `holds`, `slackd`, `override`.
+  Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`.
 - `scripts/` - developer reconnaissance tooling. Not shipped, not scheduled.
 - `tests/` - pytest. The two suites that exist run with no browser, no network
   and no database.
@@ -138,7 +138,6 @@ python -m pytest                       # unit tests, no browser/network/db
 ruff check . && ruff format --check .
 python -m afas_declaraties.cli classify --window 9
 python -m afas_declaraties.cli override 2026-08-31 office --actor <PLACEHOLDER>
-python -m afas_declaraties.cli holds                    # respects HOLDS_DRY_RUN
 python scripts/bootstrap_session.py --manual             # seed browser-profile/
 python scripts/explore_insite.py / --out artifacts/home.json
 helm lint charts/afas-declaraties
@@ -150,7 +149,7 @@ needs.
 
 ## Deployment model
 
-One image, seven commands, six workloads.
+One image, six commands, five workloads.
 
 | Workload | Kind | Schedule (Europe/Amsterdam) |
 |---|---|---|
@@ -158,7 +157,6 @@ One image, seven commands, six workloads.
 | `digest` | CronJob | Fridays 16:00 |
 | `build` | CronJob | daily 06:00, acts when a month is due |
 | `submit` | CronJob | daily 07:00 |
-| `holds` | CronJob | weekdays 07:30, 12:30, 16:30, off by default |
 | `slackd` | Deployment | always on, exactly 1 replica |
 
 `slackd` runs Slack Socket Mode, which dials out, so it has no Service and no

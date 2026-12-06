@@ -23,8 +23,6 @@ dependencies = [
     "psycopg[binary]==3.3.7",  # CNPG Postgres; binary so the image needs no libpq/build deps
     "slack-bolt==1.30.0",      # Socket Mode app: digest, approve/reject buttons, override modal
     "websockets==17.4",        # the transport slack_sdk's Socket Mode client runs on
-    "caldav==3.7.0",           # reads the family calendar from iCloud for the work calendar holds
-    "icalendar==7.3.2",        # the events caldav returns
 ]
 
 [project.optional-dependencies]

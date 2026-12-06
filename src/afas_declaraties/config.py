@@ -8,9 +8,8 @@ arrives from the environment, because this repository is public.
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass, field
-from datetime import date, time
+from datetime import date
 
 
 class ConfigError(RuntimeError):
@@ -29,45 +28,6 @@ def _require(name: str) -> str:
     if not value:
         raise ConfigError(f"{name} is required")
     return value
-
-
-_CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
-_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-
-
-def _clock(name: str, raw: str) -> time:
-    m = _CLOCK.match(raw.strip())
-    if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
-        return time(int(m.group(1)), int(m.group(2)))
-    raise ConfigError(f"{name} must be HH:MM, not {raw!r}")
-
-
-def _work_hours() -> tuple[time, time]:
-    raw = os.environ.get("HOLDS_WORK_HOURS", "08:30-17:30")
-    start, _, end = raw.partition("-")
-    hours = _clock("HOLDS_WORK_HOURS", start), _clock("HOLDS_WORK_HOURS", end)
-    if hours[0] >= hours[1]:
-        raise ConfigError(f"HOLDS_WORK_HOURS must start before it ends, not {raw!r}")
-    return hours
-
-
-def _weekdays(name: str) -> frozenset[int]:
-    days = set()
-    for part in os.environ.get(name, "").split(","):
-        day = part.strip().lower()[:3]
-        if not day:
-            continue
-        if day not in _WEEKDAYS:
-            raise ConfigError(f"{name} takes day names like mon,thu, not {part.strip()!r}")
-        days.add(_WEEKDAYS.index(day))
-    return frozenset(days)
-
-
-def _positive(name: str, default: int) -> int:
-    raw = os.environ.get(name, "").strip() or str(default)
-    if not raw.isdigit() or int(raw) < 1:
-        raise ConfigError(f"{name} must be a whole number of days, not {raw!r}")
-    return int(raw)
 
 
 @dataclass(frozen=True)
@@ -104,18 +64,6 @@ class Config:
     home_page: str = ""
     #: The employee's list of declaration lines, read to see what AFAS holds.
     claims_page: str = ""
-
-    #: Work calendar holds: family appointments shown as Busy in Outlook. A dry
-    #: run of its own, because prod runs DRY_RUN=false for the claims.
-    holds_dry_run: bool = True
-    holds_days: int = 21
-    holds_work_hours: tuple[time, time] = (time(8, 30), time(17, 30))
-    holds_office_days: frozenset[int] = frozenset()
-    holds_office_stop: time = time(16, 30)
-    holds_subject: str = "Busy"
-    icloud_username: str = ""
-    icloud_app_password: str = ""
-    family_calendar: str = ""
 
     #: The jaaropgaaf: the InSite page that lists it, and the tax pack it goes to.
     documents_page: str = ""
@@ -183,19 +131,6 @@ class Config:
             calendar_source=source,
             timezone=os.environ.get("TZ", "Europe/Amsterdam"),
             require_calendar_events=_bool("REQUIRE_CALENDAR_EVENTS", True),
-            # Only an explicit "false" writes to Outlook; a typo stays a dry run.
-            holds_dry_run=os.environ.get("HOLDS_DRY_RUN", "true").strip().lower()
-            not in {"0", "false", "no", "off"},
-            holds_days=_positive("HOLDS_DAYS", 21),
-            holds_work_hours=_work_hours(),
-            holds_office_days=_weekdays("HOLDS_OFFICE_DAYS"),
-            holds_office_stop=_clock(
-                "HOLDS_OFFICE_STOP", os.environ.get("HOLDS_OFFICE_STOP", "").strip() or "16:30"
-            ),
-            holds_subject=os.environ.get("HOLDS_SUBJECT", "").strip() or "Busy",
-            icloud_username=os.environ.get("ICLOUD_USERNAME", "").strip(),
-            icloud_app_password=os.environ.get("ICLOUD_APP_PASSWORD", "").strip(),
-            family_calendar=os.environ.get("FAMILY_CALENDAR", "").strip(),
             documents_page=os.environ.get("DOCUMENTS_PAGE_PATH", "").strip(),
             tax_intake_url=os.environ.get("TAX_INTAKE_URL", "").strip(),
             tax_intake_token=os.environ.get("TAX_INTAKE_TOKEN", "").strip(),
@@ -207,19 +142,6 @@ class Config:
             raise ConfigError("SLACK_BOT_TOKEN and SLACK_APP_TOKEN are required for Slack features")
         if not self.slack_channel:
             raise ConfigError("SLACK_CHANNEL_ID is required")
-
-    def require_holds(self) -> None:
-        missing = [
-            name
-            for name, value in (
-                ("ICLOUD_USERNAME", self.icloud_username),
-                ("ICLOUD_APP_PASSWORD", self.icloud_app_password),
-                ("FAMILY_CALENDAR", self.family_calendar),
-            )
-            if not value
-        ]
-        if missing:
-            raise ConfigError(f"{', '.join(missing)} required for holds")
 
     def require_tax_intake(self) -> None:
         missing = [

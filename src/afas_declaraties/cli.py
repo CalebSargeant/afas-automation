@@ -11,13 +11,10 @@ import os
 import signal
 import sys
 from collections.abc import Iterable, Iterator
-from datetime import date, datetime, time, timedelta
-from functools import partial
+from datetime import date, timedelta
 from pathlib import Path
-from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
-from . import calendar_mcp, documents, family_calendar, holds, store
+from . import calendar_mcp, documents, store
 from .alerts import alert, notify
 from .calendar_owa import read_week
 from .classify import ClassifierConfig, classify_day
@@ -33,7 +30,6 @@ from .insite import (
     submit_declaration,
 )
 from .models import ClaimType, DayState, Verdict
-from .owa_holds import OutlookHolds
 from .readback import FiledLine, complete, position, read_lines
 from .session import credentials, open_session
 from .slack_blocks import approval_card, weekly_digest
@@ -51,7 +47,7 @@ _UNSETTLED_STATES = {"in_flight", "needs_reconciliation"}
 #: A card is out and the next move is a human's.
 _WAITING_STATES = {"awaiting_approval", "approved", "rejected"}
 #: The commands a schedule runs, so nobody is watching their terminal.
-_JOBS = {"classify", "digest", "build", "submit", "holds", "jaaropgaaf"}
+_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf"}
 
 
 def _classifier(cfg: Config) -> ClassifierConfig:
@@ -785,137 +781,6 @@ def cmd_submit(cfg: Config, args) -> int:
     return 0 if ok else 1
 
 
-def _rules(cfg: Config) -> holds.Rules:
-    work_start, work_end = cfg.holds_work_hours
-    return holds.Rules(
-        tz=ZoneInfo(cfg.timezone),
-        work_start=work_start,
-        work_end=work_end,
-        office_days=cfg.holds_office_days,
-        office_stop=cfg.holds_office_stop,
-        subject=cfg.holds_subject,
-    )
-
-
-def _hold(row: dict, tz: ZoneInfo) -> holds.Hold:
-    return holds.Hold(
-        row["starts_at"].astimezone(tz), row["ends_at"].astimezone(tz), row["subject"]
-    )
-
-
-def cmd_holds(cfg: Config, args) -> int:
-    """Show family appointments as Busy in the work calendar, so meetings stop landing on them.
-
-    Opens no browser unless the plan differs from what the bot recorded making, and
-    writes nothing to Outlook while HOLDS_DRY_RUN is on. A hold that is over is
-    left as it is.
-    """
-    if args.forget_unconfirmed:
-        with store.connect(cfg.database_url) as conn:
-            store.ensure_schema(conn)
-            print(f"forgot {store.forget_unconfirmed_holds(conn)} unconfirmed hold(s)")
-        return 0
-
-    cfg.require_holds()
-    rules = _rules(cfg)
-    days = args.days or cfg.holds_days
-    now = datetime.now(rules.tz)
-    today = datetime.combine(now.date(), time.min, rules.tz)
-    end = today + timedelta(days=days)
-    # From midnight: an event that ended this morning can still be part of a hold running now.
-    # Raises on failure: a calendar that could not be read must not look like a free one.
-    events = family_calendar.read(
-        cfg.icloud_username, cfg.icloud_app_password, cfg.family_calendar, today, end
-    )
-    busy = holds.busy_spans(events, rules.tz)
-    desired = [h for h in holds.plan(busy, now.date(), days, rules) if h.end > now]
-
-    with store.connect(cfg.database_url) as conn:
-        store.ensure_schema(conn)
-        store.forget_holds_before(conn, now)
-        rows = store.holds_between(conn, now, end)
-        recorded = [_hold(r, rules.tz) for r in rows]
-        unconfirmed = [_hold(r, rules.tz) for r in rows if r["confirmed_at"] is None]
-        by_hand = {_hold(r, rules.tz) for r in rows if r["by_hand"]}
-        make, remove = holds.diff(desired, recorded)
-        if remove and not events:
-            # An empty answer reads the same as a broken one, and only a real one removes holds.
-            _alert_once(
-                cfg,
-                conn,
-                f"holds-empty:{holds.digest([], remove)}",
-                f"the family calendar came back empty, so {len(remove)} work calendar hold(s) "
-                "stay until it shows events again.",
-                post=notify,
-            )
-            remove = []
-        for hold in [h for h in remove if h in by_hand]:
-            # Not the bot's to delete, and forgetting it needs no browser.
-            store.forget_hold(conn, hold)
-        remove = [h for h in remove if h not in by_hand]
-        if not (make or remove or unconfirmed):
-            logger.info("holds: the work calendar carries all %d hold(s) already", len(desired))
-            return 0
-        if cfg.holds_dry_run:
-            if make or remove:
-                plan = holds.describe(make, remove, rules.tz)
-                logger.info("holds: DRY RUN, would %s", plan)
-                _alert_once(
-                    cfg,
-                    conn,
-                    f"holds-plan:{holds.digest(make, remove)}",
-                    f":test_tube: DRY RUN: work calendar holds would {plan}. "
-                    "Nothing in Outlook was touched.",
-                    post=notify,
-                )
-            return 0
-        return _apply_holds(cfg, conn, rules, make, remove, unconfirmed)
-
-
-def _apply_holds(cfg: Config, conn, rules: holds.Rules, make, remove, unconfirmed) -> int:
-    outcome = holds.Outcome()
-    ledger = SimpleNamespace(
-        remember=partial(store.remember_hold, conn),
-        confirm=partial(store.confirm_hold, conn),
-        forget=partial(store.forget_hold, conn),
-    )
-    subjects = {rules.subject} | {h.subject for h in [*remove, *unconfirmed]}
-    ok = False
-    with store.browser_lock(conn) as got, contextlib.ExitStack() as stack:
-        if not got:
-            return _lock_held(cfg, "holds")
-        page = _portal(cfg, stack, "holds", "no hold was changed and the next run tries again")
-        if page is None:
-            return 1
-        outlook = OutlookHolds(
-            page,
-            subjects,
-            rules.tz,
-            answer_sign_in=lambda p: sign_in(p, credentials(cfg.op_item, cfg.op_vault)),
-        )
-        try:
-            holds.reconcile(make, remove, unconfirmed, outlook, ledger, rules.tz, outcome)
-            ok = True
-        except holds.Unconfirmed as exc:
-            _alert_once(
-                cfg,
-                conn,
-                f"holds-unconfirmed:{holds.digest([exc.hold], [])}",
-                f"{exc}. No more holds are made until it does: check the work calendar for a "
-                f"stray '{exc.hold.subject}' event, then run `holds --forget-unconfirmed`.",
-            )
-        except Exception as exc:  # noqa: BLE001 - the ledger keeps what was done; next run reads Outlook
-            logger.exception("holds: stopped")
-            alert(
-                cfg,
-                f"`holds` stopped: {_failure(exc)}. The next run reads the work calendar again.",
-            )
-    if outcome.made or outcome.removed:
-        done = holds.describe(outcome.made, outcome.removed, rules.tz, done=True)
-        notify(cfg, f":calendar: Work calendar holds: {done}.")
-    return 0 if ok else 1
-
-
 def cmd_jaaropgaaf(cfg: Config, args) -> int:
     """Last year's jaaropgaaf from InSite into the family tax pack.
 
@@ -989,9 +854,7 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
 
 def _terminated(cfg: Config, command: str) -> None:
     """A deadline or a drain kills the pod with no exception to catch."""
-    check = {"holds": "the work calendar", "jaaropgaaf": "the tax pack"}.get(
-        command, "that AFAS is right"
-    )
+    check = "the tax pack" if command == "jaaropgaaf" else "that AFAS is right"
     alert(cfg, f"`{command}` was stopped (deadline or node gone). Check {check}.")
     os._exit(143)
 
@@ -1026,15 +889,6 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("slackd", help="run the Slack Socket Mode handler")
     p.set_defaults(func=cmd_slackd)
-
-    p = sub.add_parser("holds", help="show family appointments as Busy in the work calendar")
-    p.add_argument("--days", type=int, help="days ahead to hold (default HOLDS_DAYS)")
-    p.add_argument(
-        "--forget-unconfirmed",
-        action="store_true",
-        help="after checking Outlook, let holds be made again",
-    )
-    p.set_defaults(func=cmd_holds)
 
     p = sub.add_parser("jaaropgaaf", help="fetch last year's jaaropgaaf into the family tax pack")
     p.add_argument("--year", type=int, help="tax year (default: last year)")

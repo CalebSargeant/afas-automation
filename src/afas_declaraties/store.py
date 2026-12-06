@@ -19,7 +19,7 @@ import json
 import logging
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date
 
 import psycopg
 from psycopg.rows import dict_row
@@ -103,20 +103,6 @@ CREATE TABLE IF NOT EXISTS slack_interaction (
     kind        text NOT NULL,
     actor       text,
     handled_at  timestamptz NOT NULL DEFAULT now()
-);
-
--- Holds the bot put in the work calendar. Only an event recorded here is ever
--- deleted, so a hand-made event with the same subject is left alone.
-CREATE TABLE IF NOT EXISTS work_hold (
-    subject       text        NOT NULL,
-    starts_at     timestamptz NOT NULL,
-    ends_at       timestamptz NOT NULL,
-    -- Null from the Save click until the week view shows the hold.
-    confirmed_at  timestamptz,
-    -- Already in the calendar when the bot came to make it. Counts as there, never deleted.
-    by_hand       boolean     NOT NULL DEFAULT false,
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (subject, starts_at, ends_at)
 );
 
 -- Yearly documents fetched from InSite and handed on, so one is fetched once.
@@ -568,67 +554,6 @@ def mark_days_state(conn: psycopg.Connection, days: Sequence[date], state: DaySt
             (state.value, list(days)),
         )
     conn.commit()
-
-
-def holds_between(conn: psycopg.Connection, start: datetime, end: datetime) -> list[dict]:
-    """Holds the bot made or clicked Save for, running at some point in ``start..end``."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT subject, starts_at, ends_at, confirmed_at, by_hand FROM work_hold
-               WHERE ends_at > %s AND starts_at < %s ORDER BY starts_at""",
-            (start, end),
-        )
-        return cur.fetchall()
-
-
-def remember_hold(conn: psycopg.Connection, hold, by_hand: bool = False) -> None:
-    """Written before Save, so a run that dies mid-click still knows what it may have made.
-
-    ``by_hand`` is an event that was there already: confirmed as it is, never deleted.
-    """
-    with conn.cursor() as cur:
-        cur.execute(
-            """INSERT INTO work_hold (subject, starts_at, ends_at, confirmed_at, by_hand)
-               VALUES (%s, %s, %s, CASE WHEN %s THEN now() END, %s)
-               ON CONFLICT DO NOTHING""",
-            (hold.subject, hold.start, hold.end, by_hand, by_hand),
-        )
-    conn.commit()
-
-
-def confirm_hold(conn: psycopg.Connection, hold) -> None:
-    with conn.cursor() as cur:
-        cur.execute(
-            """UPDATE work_hold SET confirmed_at = now()
-               WHERE subject = %s AND starts_at = %s AND ends_at = %s AND confirmed_at IS NULL""",
-            (hold.subject, hold.start, hold.end),
-        )
-    conn.commit()
-
-
-def forget_hold(conn: psycopg.Connection, hold) -> None:
-    with conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM work_hold WHERE subject = %s AND starts_at = %s AND ends_at = %s",
-            (hold.subject, hold.start, hold.end),
-        )
-    conn.commit()
-
-
-def forget_holds_before(conn: psycopg.Connection, moment: datetime) -> None:
-    """A hold that is over is left in the calendar as it is, and needs no record."""
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM work_hold WHERE ends_at <= %s", (moment,))
-    conn.commit()
-
-
-def forget_unconfirmed_holds(conn: psycopg.Connection) -> int:
-    """A human checked Outlook. Lifts the stop an unconfirmed hold puts on making new ones."""
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM work_hold WHERE confirmed_at IS NULL")
-        count = cur.rowcount
-    conn.commit()
-    return count
 
 
 def document_fetched(conn: psycopg.Connection, kind: str, year: int) -> bool:

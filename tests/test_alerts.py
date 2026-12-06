@@ -85,9 +85,7 @@ def env(monkeypatch):
     monkeypatch.setattr(cli.signal, "signal", lambda *a: None)
 
 
-@pytest.mark.parametrize(
-    "command", ["classify", "digest", "build", "submit", "holds", "jaaropgaaf"]
-)
+@pytest.mark.parametrize("command", ["classify", "digest", "build", "submit", "jaaropgaaf"])
 def test_a_crashing_job_alerts_and_exits_non_zero(env, slack, monkeypatch, command):
     def boom(cfg, args):
         raise RuntimeError("database is gone")

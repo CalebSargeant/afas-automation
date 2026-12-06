@@ -5,7 +5,7 @@ from the Outlook Web calendar, keeps a claim ledger in Postgres, then drives the
 AFAS InSite *verzameldeclaratie* form with Playwright to file the monthly
 travel/WFH claim. Approvals and corrections happen in Slack over Socket Mode.
 Package `src/afas_declaraties/`, entrypoint
-`python -m afas_declaraties.cli <classify|digest|build|submit|holds|jaaropgaaf|slackd|override>`.
+`python -m afas_declaraties.cli <classify|digest|build|submit|jaaropgaaf|slackd|override>`.
 Ships as `ghcr.io/calebsargeant/afas-declaraties` (arm64) and deploys via the
 in-repo Helm chart at `charts/afas-declaraties/`.
 
