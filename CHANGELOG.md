@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v1.6.0 (2026-12-06)
+
+### Bug Fixes
+
+- **holds**: Read from midnight and record events already there
+  ([#46](https://github.com/CalebSargeant/afas-automation/pull/46),
+  [`c9380e2`](https://github.com/CalebSargeant/afas-automation/commit/c9380e22041dd8ec10cb084d31efbc734fe32337))
+
+### Features
+
+- Show family appointments as Busy in the work calendar
+  ([#46](https://github.com/CalebSargeant/afas-automation/pull/46),
+  [`c9380e2`](https://github.com/CalebSargeant/afas-automation/commit/c9380e22041dd8ec10cb084d31efbc734fe32337))
+
+
 ## v1.5.5 (2026-11-14)
 
 ### Bug Fixes
