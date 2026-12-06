@@ -1,7 +1,7 @@
 # Architecture map
 
 Python package `src/afas_declaraties/`, entrypoint `python -m afas_declaraties.cli`.
-Commands: `classify`, `digest`, `build`, `submit`, `holds`, `slackd`, `override`.
+Commands: `classify`, `digest`, `build`, `submit`, `holds`, `jaaropgaaf`, `slackd`, `override`.
 `submit` is LIVE when `DRY_RUN=false` -- it clicks the irreversible
 *Declaratie insturen* action against the live portal.
 

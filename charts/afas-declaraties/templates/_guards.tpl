@@ -146,6 +146,22 @@ unrecognised value must not read as "write to the corporate calendar".
 
 {{/*
 ---------------------------------------------------------------------------
+The jaaropgaaf.
+
+Without the intake token every run in January to March would sign in, fetch the
+file and then fail to hand it on.
+--------------------------------------------------------------------------- */}}
+{{- if and .Values.jobs.jaaropgaaf .Values.jobs.jaaropgaaf.enabled }}
+{{- if not (or $opaqueSecret (has "TAX_INTAKE_TOKEN" $declared)) }}
+{{- fail "jobs.jaaropgaaf is enabled but nothing supplies TAX_INTAKE_TOKEN. Add it to externalSecret.data, pointing at the vault entry, or disable jobs.jaaropgaaf." }}
+{{- end }}
+{{- if not .Values.config.taxIntakeUrl }}
+{{- fail "jobs.jaaropgaaf is enabled but config.taxIntakeUrl is empty. Set it to the tax pack's intake endpoint." }}
+{{- end }}
+{{- end }}
+
+{{/*
+---------------------------------------------------------------------------
 Everything else ESO must resolve.
 
 ESO applies `data` all-or-nothing: one missing or non-ACTIVE vault entry leaves

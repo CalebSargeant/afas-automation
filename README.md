@@ -188,7 +188,7 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `HOLDS_OFFICE_DAYS` | No | - | Office days, e.g. `mon,thu`. From `HOLDS_OFFICE_STOP` to the end of the work day is held on them |
 | `HOLDS_OFFICE_STOP` | No | `16:30` | When the trip home starts on an office day |
 | `HOLDS_SUBJECT` | No | `Busy` | The only text a hold carries. Keep it generic |
-| `DOCUMENTS_PAGE_PATH` | For jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf, e.g. `<PLACEHOLDER>` |
+| `DOCUMENTS_PAGE_PATH` | For jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf, from the vault like the other page slugs, e.g. `<PLACEHOLDER>` |
 | `TAX_INTAKE_URL` | For jaaropgaaf | - | The tax pack's intake endpoint, e.g. `<PLACEHOLDER>` |
 | `TAX_INTAKE_TOKEN` | For jaaropgaaf | - | Bearer token the intake checks. A credential |
 | `TAX_INTAKE_ITEM` | No | `jaaropgaaf-afas` | The tax pack checklist item the file fills |

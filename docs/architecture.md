@@ -23,7 +23,7 @@
 | Family calendar | `src/afas_declaraties/family_calendar.py` | Reads the iCloud calendar over CalDAV. |
 | Jaaropgaaf | `src/afas_declaraties/documents.py` | Picks the year's jaaropgaaf link, fetches it over the signed-in context and posts it to the tax pack. `pick()` is pure. |
 | Holds writer | `src/afas_declaraties/owa_holds.py` | Finds, makes and deletes holds in Outlook Web. `parse_hold_label()` and `compose_url()` are pure. |
-| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `holds`, `slackd`, `override`. |
+| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `holds`, `jaaropgaaf`, `slackd`, `override`. |
 | Recon tooling | `scripts/` | `bootstrap_session.py`, `explore_insite.py`. Dev only. |
 | Chart | `charts/afas-declaraties/` | In-repo Helm chart, released with the image. |
 

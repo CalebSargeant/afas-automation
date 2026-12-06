@@ -155,10 +155,10 @@ config:
   # The iCloud calendar's display name. ICLOUD_USERNAME and ICLOUD_APP_PASSWORD
   # come from externalSecret.data.
   familyCalendar: ""
-  # The jaaropgaaf job: the InSite page path that lists it (find it with
-  # `jaaropgaaf --list`; employer-specific, so set per environment), and the
-  # tax pack it is posted to with TAX_INTAKE_TOKEN from the Secret.
-  documentsPagePath: ""
+  # The jaaropgaaf job posts the file to this tax pack intake, with
+  # TAX_INTAKE_TOKEN from the Secret. DOCUMENTS_PAGE_PATH, the InSite page that
+  # lists it, is employer-chosen like the other page slugs, so it comes from the
+  # vault through externalSecret.data (find it with `jaaropgaaf --list`).
   taxIntakeUrl: ""
   taxIntakeItem: jaaropgaaf-afas
 

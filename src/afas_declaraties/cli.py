@@ -51,7 +51,7 @@ _UNSETTLED_STATES = {"in_flight", "needs_reconciliation"}
 #: A card is out and the next move is a human's.
 _WAITING_STATES = {"awaiting_approval", "approved", "rejected"}
 #: The commands a schedule runs, so nobody is watching their terminal.
-_JOBS = {"classify", "digest", "build", "submit", "holds"}
+_JOBS = {"classify", "digest", "build", "submit", "holds", "jaaropgaaf"}
 
 
 def _classifier(cfg: Config) -> ClassifierConfig:

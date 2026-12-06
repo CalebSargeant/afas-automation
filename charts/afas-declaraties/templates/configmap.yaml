@@ -65,9 +65,6 @@ data:
   {{- with .Values.config.familyCalendar }}
   FAMILY_CALENDAR: {{ . | quote }}
   {{- end }}
-  {{- with .Values.config.documentsPagePath }}
-  DOCUMENTS_PAGE_PATH: {{ . | quote }}
-  {{- end }}
   {{- with .Values.config.taxIntakeUrl }}
   TAX_INTAKE_URL: {{ . | quote }}
   {{- end }}

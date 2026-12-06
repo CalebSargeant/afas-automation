@@ -56,11 +56,10 @@ def pick(found: list[tuple[str, str]], year: int) -> tuple[str, str] | None:
     """That year's jaaropgaaf: a link whose text or address says jaaropgaaf and the year."""
     for text, href in found:
         both = f"{text} {href}"
-        if (
-            re.search(r"jaaropga", both, re.IGNORECASE)
-            and str(year) in both
-            and not href.startswith("javascript:")
-        ):
+        # The year right after the word, so a document id or a created-on date can't pass for it.
+        if re.search(
+            rf"jaaropga\w*\W{{0,3}}{year}(?!\d)", both, re.IGNORECASE
+        ) and not href.startswith("javascript:"):
             return text, href
     return None
 

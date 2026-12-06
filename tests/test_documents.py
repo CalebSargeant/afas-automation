@@ -27,6 +27,11 @@ def test_pick_needs_the_word_and_the_year():
         "a script link is skipped"
     )
     assert documents.pick(LINKS, 2024) is None
+    decoys = [
+        ("Jaaropgaaf 2024", "/download?id=20251187"),
+        ("Jaaropgaaf 2024, made 03-02-2025", "/doc?id=9"),
+    ]
+    assert documents.pick(decoys, 2025) is None, "an id or a date isn't the year"
     assert [t for t, _ in documents.likely(LINKS)] == [
         "Mijn loonstroken",
         "Jaaropgaaf 2025",
@@ -207,3 +212,16 @@ def test_without_the_page_it_lists_once_a_year(world, monkeypatch):
         assert cli.cmd_jaaropgaaf(unset, run()) == 0
     assert len(world.told) == 1 and "Set DOCUMENTS_PAGE_PATH" in world.told[0]
     assert world.sessions == 1 and not world.posted and world.visited == [], "the start page, once"
+
+
+def test_a_failed_fetch_records_nothing(world, monkeypatch):
+    s = Store()
+    monkeypatch.setattr(cli, "store", s)
+
+    def refuse(page, href):
+        raise documents.DocumentError("not a PDF")
+
+    monkeypatch.setattr(cli.documents, "fetch", refuse)
+    with pytest.raises(documents.DocumentError):
+        cli.cmd_jaaropgaaf(cfg(), run())
+    assert not s.recorded and not world.posted, "tomorrow's run tries again"
