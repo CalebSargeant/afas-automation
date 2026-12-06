@@ -65,6 +65,13 @@ data:
   {{- with .Values.config.familyCalendar }}
   FAMILY_CALENDAR: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.documentsPagePath }}
+  DOCUMENTS_PAGE_PATH: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.taxIntakeUrl }}
+  TAX_INTAKE_URL: {{ . | quote }}
+  {{- end }}
+  TAX_INTAKE_ITEM: {{ .Values.config.taxIntakeItem | quote }}
   {{- range $key, $value := .Values.config.extra }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

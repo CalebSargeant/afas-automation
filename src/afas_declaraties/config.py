@@ -117,6 +117,12 @@ class Config:
     icloud_app_password: str = ""
     family_calendar: str = ""
 
+    #: The jaaropgaaf: the InSite page that lists it, and the tax pack it goes to.
+    documents_page: str = ""
+    tax_intake_url: str = ""
+    tax_intake_token: str = ""
+    tax_intake_item: str = "jaaropgaaf-afas"
+
     @classmethod
     def from_env(cls) -> Config:
         dry_run = _bool("DRY_RUN", True)
@@ -190,6 +196,10 @@ class Config:
             icloud_username=os.environ.get("ICLOUD_USERNAME", "").strip(),
             icloud_app_password=os.environ.get("ICLOUD_APP_PASSWORD", "").strip(),
             family_calendar=os.environ.get("FAMILY_CALENDAR", "").strip(),
+            documents_page=os.environ.get("DOCUMENTS_PAGE_PATH", "").strip(),
+            tax_intake_url=os.environ.get("TAX_INTAKE_URL", "").strip(),
+            tax_intake_token=os.environ.get("TAX_INTAKE_TOKEN", "").strip(),
+            tax_intake_item=os.environ.get("TAX_INTAKE_ITEM", "").strip() or "jaaropgaaf-afas",
         )
 
     def require_slack(self) -> None:
@@ -210,3 +220,16 @@ class Config:
         ]
         if missing:
             raise ConfigError(f"{', '.join(missing)} required for holds")
+
+    def require_tax_intake(self) -> None:
+        missing = [
+            name
+            for name, value in (
+                ("DOCUMENTS_PAGE_PATH", self.documents_page),
+                ("TAX_INTAKE_URL", self.tax_intake_url),
+                ("TAX_INTAKE_TOKEN", self.tax_intake_token),
+            )
+            if not value
+        ]
+        if missing:
+            raise ConfigError(f"{', '.join(missing)} required to fetch the jaaropgaaf")

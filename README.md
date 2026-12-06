@@ -126,6 +126,16 @@ left alone even when it has the same subject and times. The job opens a browser
 only when the plan differs from that record. `HOLDS_DRY_RUN=true` is the default:
 it posts the plan to Slack once per change and touches nothing in Outlook.
 
+### 7. The jaaropgaaf (optional)
+
+Daily from January to March, the `jaaropgaaf` job signs in, opens the InSite page
+that lists the yearly salary statement (`DOCUMENTS_PAGE_PATH`), and fetches last
+year's over the same browser session. It posts the PDF to a tax pack's intake
+(`TAX_INTAKE_URL`, with `TAX_INTAKE_TOKEN`) and stops signing in once that year's
+file is handed on. Which page and link hold it differs per employer: run
+`jaaropgaaf --list` once, which posts the links that look like payroll documents
+to Slack and fetches nothing, then set `DOCUMENTS_PAGE_PATH`.
+
 ### When something goes wrong
 
 A failed or skipped run posts to the Slack channel directly, without touching the
@@ -177,6 +187,10 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `HOLDS_OFFICE_DAYS` | No | - | Office days, e.g. `mon,thu`. From `HOLDS_OFFICE_STOP` to the end of the work day is held on them |
 | `HOLDS_OFFICE_STOP` | No | `16:30` | When the trip home starts on an office day |
 | `HOLDS_SUBJECT` | No | `Busy` | The only text a hold carries. Keep it generic |
+| `DOCUMENTS_PAGE_PATH` | For jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf, e.g. `<PLACEHOLDER>` |
+| `TAX_INTAKE_URL` | For jaaropgaaf | - | The tax pack's intake endpoint, e.g. `<PLACEHOLDER>` |
+| `TAX_INTAKE_TOKEN` | For jaaropgaaf | - | Bearer token the intake checks. A credential |
+| `TAX_INTAKE_ITEM` | No | `jaaropgaaf-afas` | The tax pack checklist item the file fills |
 
 Nothing has a tenant-specific default. Every identifying value arrives from the
 environment, because this repository is public.
@@ -202,6 +216,7 @@ Workloads, all in `Europe/Amsterdam`:
 | `build` | CronJob | daily 06:00, acts when a month is due |
 | `submit` | CronJob | daily 07:00 |
 | `holds` | CronJob | weekdays 07:30, 12:30, 16:30. Off by default |
+| `jaaropgaaf` | CronJob | daily 09:00 in January to March. Off by default |
 | `slackd` | Deployment | always on |
 
 Every browser job runs with `concurrencyPolicy: Forbid`, `backoffLimit: 0`, an
