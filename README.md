@@ -107,6 +107,25 @@ Runs every morning and files what a human approved. It reads AFAS before the
 *Declaratie insturen* click and again after it, and a claim counts as filed only
 when *Mijn declaraties* shows its lines with the manager.
 
+### 6. Work calendar holds (optional)
+
+Family appointments in a shared iCloud calendar show as Busy in the work Outlook
+calendar, so colleagues stop booking meetings over them. A few times a day the
+`holds` job reads the next 21 days over CalDAV and turns every busy, timed event
+on a weekday into a hold, clipped to work hours and merged with its neighbours.
+On office days the end of the day is held too, for the trip home. All-day events
+and events marked free block nothing.
+
+A hold carries a generic subject (`Busy`) and nothing else. No summary, place or
+note of a family event is copied into the corporate calendar, Slack or the logs.
+
+The Microsoft 365 connector only reads, so holds are written through Outlook Web
+with the same browser session and sign-in as everything else. The ledger records
+each hold the bot makes, and only those are ever deleted; an event made by hand is
+left alone even when it has the same subject and times. The job opens a browser
+only when the plan differs from that record. `HOLDS_DRY_RUN=true` is the default:
+it posts the plan to Slack once per change and touches nothing in Outlook.
+
 ### When something goes wrong
 
 A failed or skipped run posts to the Slack channel directly, without touching the
@@ -149,6 +168,15 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `BOOKING_SUBJECT_PREFIXES` | No | `Booking` | Comma-separated subject prefixes, matched case-insensitively |
 | `EXCLUDED_DATES` | No | - | Comma-separated ISO dates never claimed (leave, holidays the calendar does not carry) |
 | `OP_DOCKER_IMAGE` | No | - | **Local dev only.** Runs the `op` CLI in a container so it does not block on a locked 1Password desktop app. Leave unset in the cluster |
+| `ICLOUD_USERNAME` | For holds | - | Apple ID that can see the family calendar, e.g. `<PLACEHOLDER>` |
+| `ICLOUD_APP_PASSWORD` | For holds | - | An app-specific password for that Apple ID, `<PLACEHOLDER>`. Never the account password. A credential |
+| `FAMILY_CALENDAR` | For holds | - | Display name of the iCloud calendar to read, e.g. `<PLACEHOLDER>` |
+| `HOLDS_DRY_RUN` | No | `true` | `false` writes holds to the work calendar. Separate from `DRY_RUN`, and anything but an explicit false stays a dry run |
+| `HOLDS_DAYS` | No | `21` | Days ahead to hold, from today |
+| `HOLDS_WORK_HOURS` | No | `08:30-17:30` | Holds are clipped to these hours, weekdays only, in `TZ` |
+| `HOLDS_OFFICE_DAYS` | No | - | Office days, e.g. `mon,thu`. From `HOLDS_OFFICE_STOP` to the end of the work day is held on them |
+| `HOLDS_OFFICE_STOP` | No | `16:30` | When the trip home starts on an office day |
+| `HOLDS_SUBJECT` | No | `Busy` | The only text a hold carries. Keep it generic |
 
 Nothing has a tenant-specific default. Every identifying value arrives from the
 environment, because this repository is public.
@@ -173,6 +201,7 @@ Workloads, all in `Europe/Amsterdam`:
 | `digest` | CronJob | Fridays 16:00 |
 | `build` | CronJob | daily 06:00, acts when a month is due |
 | `submit` | CronJob | daily 07:00 |
+| `holds` | CronJob | weekdays 07:30, 12:30, 16:30. Off by default |
 | `slackd` | Deployment | always on |
 
 Every browser job runs with `concurrencyPolicy: Forbid`, `backoffLimit: 0`, an

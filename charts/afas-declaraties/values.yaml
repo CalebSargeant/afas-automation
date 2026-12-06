@@ -1,9 +1,9 @@
 # afas-declaraties
 #
-# One image, five workloads: four CronJobs (classify, digest, build, submit) and a
-# single-replica Deployment (slackd) that holds the Slack Socket Mode
-# connection. They differ only by entrypoint, which is why the commands live
-# here rather than in four Dockerfiles.
+# One image, six workloads: five CronJobs (classify, digest, build, submit,
+# holds) and a single-replica Deployment (slackd) that holds the Slack Socket
+# Mode connection. They differ only by entrypoint, which is why the commands live
+# here rather than in five Dockerfiles.
 #
 # THIS FILE IS PUBLIC. Nothing employer-identifying belongs in it, or in any
 # values file that ends up in a git repository: not the portal hostname, not a
@@ -135,6 +135,26 @@ config:
   commutePagePath: ""
   homePagePath: ""
   claimsPagePath: ""
+
+  # Work calendar holds (jobs.holds): family appointments from the iCloud
+  # calendar named in familyCalendar show as Busy in the work Outlook calendar.
+  # A dry run of their own, separate from dryRun, so the claims can be live while
+  # the holds only post their plan to Slack. "false" writes to Outlook.
+  holdsDryRun: true
+  # How many days ahead to hold, from today.
+  holdsDays: 21
+  # Holds are clipped to these hours, weekdays only, in config.tz.
+  holdsWorkHours: "08:30-17:30"
+  # Days at the office, e.g. "mon,thu". From holdsOfficeStop to the end of the
+  # work day is held on them, for the trip home.
+  holdsOfficeDays: ""
+  holdsOfficeStop: "16:30"
+  # The only text a hold carries. Keep it generic: the work calendar is a
+  # corporate one, and nothing from the family event is ever copied into it.
+  holdsSubject: Busy
+  # The iCloud calendar's display name. ICLOUD_USERNAME and ICLOUD_APP_PASSWORD
+  # come from externalSecret.data.
+  familyCalendar: ""
 
   # Free-form extra ConfigMap keys: KEY: value, rendered verbatim.
   extra: {}
@@ -374,6 +394,39 @@ jobs:
       - afas_declaraties.cli
     args:
       - submit
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1536Mi
+
+  # Weekdays, a few times a day: show family appointments as Busy in the work
+  # calendar. Reads iCloud and the ledger, and opens a browser only when the plan
+  # differs from the holds the bot recorded making. Off until the iCloud secrets
+  # exist; config.holdsDryRun keeps it from writing to Outlook until flipped.
+  #
+  # It signs in like classify does, so it needs a network the tenant lets reach
+  # Outlook: give it the same nodeSelector as classify.
+  holds:
+    enabled: false
+    schedule: "30 7,12,16 * * 1-5"
+    timeZone: Europe/Amsterdam
+    browser: true
+    concurrencyPolicy: Forbid
+    startingDeadlineSeconds: 600
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 3
+    backoffLimit: 0
+    # A sign-in, then a read of each week that changes and of each write.
+    activeDeadlineSeconds: 1200
+    command:
+      - python
+      - -m
+      - afas_declaraties.cli
+    args:
+      - holds
     resources:
       requests:
         cpu: 300m

@@ -123,6 +123,29 @@ this refuses to render it, which is several hours earlier.
 
 {{/*
 ---------------------------------------------------------------------------
+Work calendar holds.
+
+The job reads an iCloud calendar with an Apple ID app-specific password. Without
+those it fails at every scheduled run. holdsDryRun is checked like dryRun: an
+unrecognised value must not read as "write to the corporate calendar".
+--------------------------------------------------------------------------- */}}
+{{- $holdsDryRun := .Values.config.holdsDryRun | toString | lower }}
+{{- if not (has $holdsDryRun (list "true" "false")) }}
+{{- fail (printf "config.holdsDryRun must be \"true\" or \"false\", got %q." .Values.config.holdsDryRun) }}
+{{- end }}
+{{- if and .Values.jobs.holds .Values.jobs.holds.enabled }}
+{{- range (list "ICLOUD_USERNAME" "ICLOUD_APP_PASSWORD") }}
+{{- if not (or $opaqueSecret (has . $declared)) }}
+{{- fail (printf "jobs.holds is enabled but nothing supplies %s. Add it to externalSecret.data, pointing at the vault entry, or disable jobs.holds." .) }}
+{{- end }}
+{{- end }}
+{{- if not (or $.Values.config.familyCalendar $opaqueSecret (has "FAMILY_CALENDAR" $declared)) }}
+{{- fail "jobs.holds is enabled but config.familyCalendar is empty and nothing else supplies FAMILY_CALENDAR. Set it to the iCloud calendar's name." }}
+{{- end }}
+{{- end }}
+
+{{/*
+---------------------------------------------------------------------------
 Everything else ESO must resolve.
 
 ESO applies `data` all-or-nothing: one missing or non-ACTIVE vault entry leaves
