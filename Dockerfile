@@ -23,12 +23,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # ---------------------------------------------------------------------------
 # Base OS: timezone (cron schedules are Europe/Amsterdam and the portal renders
-# local dates) plus the tools the 1Password apt repo needs.
+# local dates), the tools the 1Password apt repo needs, and libatomic1, which
+# Playwright's bundled Node driver links against from 1.65 on. Without it
+# `playwright install` dies before it can install anything.
 # ---------------------------------------------------------------------------
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         gnupg \
+        libatomic1 \
         tzdata \
     && ln -snf /usr/share/zoneinfo/Europe/Amsterdam /etc/localtime \
     && echo "Europe/Amsterdam" > /etc/timezone \
