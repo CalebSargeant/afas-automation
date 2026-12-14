@@ -209,6 +209,30 @@
           "minLength": 1,
           "description": "The tax pack checklist item the jaaropgaaf fills."
         },
+        "tripsEnabled": {
+          "description": "Claim business trips by the kilometre. Their form files on Aanmaken with no draft, so build only rehearses and submit sends after a Slack approval. DRY_RUN still applies.",
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        "tripPagePath": {
+          "type": "string",
+          "description": "The business-kilometre form's whole path. Employer-chosen, so normally TRIP_PAGE_PATH from the vault."
+        },
+        "tripTransport": {
+          "type": "string",
+          "description": "AFAS transport code `trip add` records when none is given.",
+          "pattern": "^$|^(11|12|13|14|15|21)$"
+        },
         "extra": {
           "type": "object",
           "description": "Verbatim extra ConfigMap keys.",
