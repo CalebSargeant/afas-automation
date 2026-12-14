@@ -2,6 +2,53 @@
 
 <!-- version list -->
 
+## v1.7.1 (2026-12-14)
+
+### Bug Fixes
+
+- **image**: Install libatomic1 for Playwright's Node driver
+  ([#52](https://github.com/CalebSargeant/afas-automation/pull/52),
+  [`673bc6f`](https://github.com/CalebSargeant/afas-automation/commit/673bc6f573b917f96741f1bc977baea64e5d86bb))
+
+### Build System
+
+- **deps**: Drop the unused websockets dependency
+  ([`389ba33`](https://github.com/CalebSargeant/afas-automation/commit/389ba33f4ad103b2da10eb2e5d7faa88054f0f81))
+
+### Chores
+
+- Delete four unused symbols
+  ([`5d0dc39`](https://github.com/CalebSargeant/afas-automation/commit/5d0dc39586b705833573378e3a8fb1dc64c839f0))
+
+- **chart**: Stop rendering the unread HEADLESS key
+  ([`ec86326`](https://github.com/CalebSargeant/afas-automation/commit/ec8632665ab752f6563a079a179e0a2f4fed4c3a))
+
+- **deps**: Bump azure/setup-helm ([#41](https://github.com/CalebSargeant/afas-automation/pull/41),
+  [`0ec8b72`](https://github.com/CalebSargeant/afas-automation/commit/0ec8b724cfa1d697d87ac111274dfc9ba39aa364))
+
+- **deps**: Bump playwright from 1.64.1 to 1.65.3
+  ([#52](https://github.com/CalebSargeant/afas-automation/pull/52),
+  [`673bc6f`](https://github.com/CalebSargeant/afas-automation/commit/673bc6f573b917f96741f1bc977baea64e5d86bb))
+
+- **deps**: Bump python ([#51](https://github.com/CalebSargeant/afas-automation/pull/51),
+  [`df98b42`](https://github.com/CalebSargeant/afas-automation/commit/df98b42b881595e9d8b18bb7e324f071be1347fa))
+
+- **entra**: Drop a self-assignment
+  ([`42a7832`](https://github.com/CalebSargeant/afas-automation/commit/42a7832e2bf28036b1e20afa222b17489a7e4477))
+
+### Continuous Integration
+
+- Skip the test push run on dependabot branches
+  ([#54](https://github.com/CalebSargeant/afas-automation/pull/54),
+  [`b79f58e`](https://github.com/CalebSargeant/afas-automation/commit/b79f58e86e3daf22a2118526562dc1afa06b92e9))
+
+### Refactoring
+
+- Move work calendar holds out to family-care
+  ([#49](https://github.com/CalebSargeant/afas-automation/pull/49),
+  [`db6833f`](https://github.com/CalebSargeant/afas-automation/commit/db6833fa2612fe2ea35293e3a36a62539498d7f9))
+
+
 ## v1.7.0 (2026-12-06)
 
 ### Bug Fixes
