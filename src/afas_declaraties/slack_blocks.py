@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .models import TRANSPORT, ClaimType
+from .models import TRANSPORT, TRIP_TEXT_MAX, ClaimType
 
 #: Separator for button values. Neither an ISO date, a period id nor a hex
 #: digest can contain it, so parsing is unambiguous and a malformed value is a
@@ -19,6 +19,8 @@ APPROVE = "period_approve"
 REJECT = "period_reject"
 CORRECT = "open_corrections"
 MODAL_CALLBACK = "day_corrections"
+ADD_TRIP = "add_trip"
+TRIP_CALLBACK = "trip_add"
 
 _CHOICES = [
     ("office", "Office (commute)"),
@@ -289,7 +291,11 @@ def decided_card(blocks: list[dict], outcome: str) -> list[dict]:
 
 
 def weekly_digest(
-    rows: list[dict], *, week_start: date, trips: list[dict] | None = None
+    rows: list[dict],
+    *,
+    week_start: date,
+    trips: list[dict] | None = None,
+    add_trip: bool = False,
 ) -> list[dict]:
     """The weekly review. Unresolved days lead, because they need an answer."""
     needs = [r for r in rows if r["state"] == "needs_input"]
@@ -332,21 +338,92 @@ def weekly_digest(
             }
         )
 
-    blocks.append(
+    buttons = [
         {
-            "type": "actions",
-            "block_id": "week_actions",
-            "elements": [
-                {
-                    "type": "button",
-                    "action_id": CORRECT,
-                    "text": {"type": "plain_text", "text": "Correct days"},
-                    "value": f"week{SEP}{week_start.isoformat()}",
-                }
-            ],
+            "type": "button",
+            "action_id": CORRECT,
+            "text": {"type": "plain_text", "text": "Correct days"},
+            "value": f"week{SEP}{week_start.isoformat()}",
         }
-    )
+    ]
+    if add_trip:
+        buttons.append(
+            {
+                "type": "button",
+                "action_id": ADD_TRIP,
+                "text": {"type": "plain_text", "text": "Add a trip"},
+                "value": "trip",
+            }
+        )
+    blocks.append({"type": "actions", "block_id": "week_actions", "elements": buttons})
     return blocks
+
+
+def _text_input(block_id: str, label: str, hint: str) -> dict:
+    return {
+        "type": "input",
+        "block_id": block_id,
+        "label": {"type": "plain_text", "text": label},
+        "hint": {"type": "plain_text", "text": hint},
+        "element": {
+            "type": "plain_text_input",
+            "action_id": "value",
+            "max_length": TRIP_TEXT_MAX,
+        },
+    }
+
+
+def trip_modal(transport: str = "") -> dict:
+    """Record one business trip. Recording claims nothing: its month's card does."""
+    options = [
+        {"text": {"type": "plain_text", "text": f"{code} {name}"}, "value": code}
+        for code, name in TRANSPORT.items()
+    ]
+    vehicle = {"type": "static_select", "action_id": "value", "options": options}
+    if transport in TRANSPORT:
+        vehicle["initial_option"] = next(o for o in options if o["value"] == transport)
+    return {
+        "type": "modal",
+        "callback_id": TRIP_CALLBACK,
+        "title": {"type": "plain_text", "text": "Add a trip"},
+        "submit": {"type": "plain_text", "text": "Record"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "blocks": [
+            {
+                "type": "input",
+                "block_id": "day",
+                "label": {"type": "plain_text", "text": "Date"},
+                "element": {"type": "datepicker", "action_id": "value"},
+            },
+            _text_input("origin", "From", "A full address, or a town."),
+            _text_input("destination", "To", "A full address, or a town."),
+            _text_input(
+                "km",
+                "Kilometres",
+                "Business km only: on an office day, just the km on top of the commute.",
+            ),
+            _text_input("purpose", "Purpose", "Short. It goes in the Toelichting."),
+            {
+                "type": "input",
+                "block_id": "transport",
+                "label": {"type": "plain_text", "text": "Transport"},
+                "element": vehicle,
+            },
+        ],
+    }
+
+
+def read_trip_modal(values: dict) -> dict[str, str]:
+    """What was typed in :func:`trip_modal`, by field, as text."""
+    picked = {block: (field.get("value") or {}) for block, field in values.items()}
+    return {
+        "day": picked.get("day", {}).get("selected_date") or "",
+        "transport": ((picked.get("transport", {}).get("selected_option")) or {}).get("value", ""),
+        **{
+            name: picked.get(name, {}).get("value") or ""
+            for name in ("origin", "destination", "km", "purpose")
+        },
+    }
 
 
 def corrections_modal(days: list[dict], *, private_metadata: str) -> dict:

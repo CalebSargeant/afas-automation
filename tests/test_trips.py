@@ -16,13 +16,21 @@ import os
 from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
-from afas_declaraties import cli, store
+from afas_declaraties import cli, slackd, store
 from afas_declaraties.config import Config
-from afas_declaraties.models import ClaimType, DayClassification, Reason, Verdict
+from afas_declaraties.models import ClaimType, DayClassification, Reason, Verdict, parse_trip
 from afas_declaraties.readback import FiledLine
+from afas_declaraties.slack_blocks import (
+    ADD_TRIP,
+    TRIP_CALLBACK,
+    read_trip_modal,
+    trip_modal,
+    weekly_digest,
+)
 
 DSN = os.environ.get("TEST_DATABASE_URL", "")
 pg = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL is not set")
@@ -52,6 +60,167 @@ def test_trips_are_off_unless_switched_on(monkeypatch):
     monkeypatch.setenv("TRIP_PAGE_PATH", " /trip-form ")
     cfg = Config.from_env()
     assert (cfg.trips_enabled, cfg.trip_page, cfg.dry_run) == (True, "/trip-form", True)
+
+
+def test_a_typed_trip_is_checked_field_by_field():
+    trip, problems = parse_trip(
+        "2026-09-03", "42,5", transport="11", origin=" Office ", destination="Venue", purpose="Day"
+    )
+    assert problems == {}
+    assert (trip["day"], trip["km"], trip["origin"]) == (SEP_3, Decimal("42.5"), "Office")
+    _, problems = parse_trip(
+        "03-09-2026", "4.125", transport="99", origin="", destination="x" * 101, purpose="ok"
+    )
+    assert set(problems) == {"day", "km", "transport", "origin", "destination"}
+
+
+# --- the Slack modal -------------------------------------------------------------
+
+
+def modal_state(**typed):
+    fields = {
+        "day": {"value": {"selected_date": typed.get("day", "2026-09-03")}},
+        "transport": {"value": {"selected_option": {"value": typed.get("transport", "11")}}},
+    }
+    for name, default in (("origin", "Office"), ("destination", "Venue"), ("km", "42.5")):
+        fields[name] = {"value": {"value": typed.get(name, default)}}
+    fields["purpose"] = {"value": {"value": typed.get("purpose", "Team day")}}
+    return fields
+
+
+def test_the_trip_modal_asks_for_every_value_a_trip_is_filed_with():
+    modal = trip_modal("11")
+    assert modal["callback_id"] == TRIP_CALLBACK
+    assert [b["block_id"] for b in modal["blocks"]] == [
+        "day",
+        "origin",
+        "destination",
+        "km",
+        "purpose",
+        "transport",
+    ]
+    assert modal["blocks"][-1]["element"]["initial_option"]["value"] == "11"
+    assert "initial_option" not in trip_modal("")["blocks"][-1]["element"]
+    assert read_trip_modal(modal_state()) == {
+        "day": "2026-09-03",
+        "transport": "11",
+        "origin": "Office",
+        "destination": "Venue",
+        "km": "42.5",
+        "purpose": "Team day",
+    }
+
+
+def test_the_digest_offers_a_trip_only_when_trips_are_on():
+    rows = [{"day": SEP_3, "claim_type": "commute", "state": "planned", "reasons": []}]
+    on = weekly_digest(rows, week_start=SEP_3, add_trip=True)[-1]["elements"]
+    off = weekly_digest(rows, week_start=SEP_3)[-1]["elements"]
+    assert [b["action_id"] for b in on][-1] == ADD_TRIP
+    assert ADD_TRIP not in [b["action_id"] for b in off]
+
+
+class FakeApp:
+    def __init__(self):
+        self.handlers = {}
+
+    def action(self, key):
+        def wrap(fn):
+            self.handlers[key] = fn
+            return fn
+
+        return wrap
+
+    view = action
+
+
+@pytest.fixture
+def slack(monkeypatch):
+    app, recorded, said, opened, seen = FakeApp(), [], [], [], set()
+    monkeypatch.setattr(slackd, "App", lambda **kw: app)
+    monkeypatch.setattr(slackd, "_touch_heartbeat", lambda: None)
+
+    class FakeStore:
+        @staticmethod
+        @contextmanager
+        def connect(dsn):
+            yield object()
+
+        @staticmethod
+        def claim_slack_interaction(conn, key, kind, actor):
+            fresh = key not in seen
+            seen.add(key)
+            return fresh
+
+        @staticmethod
+        def add_trip(conn, **trip):
+            recorded.append(trip)
+            return len(recorded)
+
+    client = type(
+        "Client",
+        (),
+        {
+            "chat_postMessage": lambda self, **kw: said.append(kw["text"]),
+            "chat_postEphemeral": lambda self, **kw: said.append(kw["text"]),
+            "views_open": lambda self, **kw: opened.append(kw["view"]),
+        },
+    )()
+    monkeypatch.setattr(slackd, "store", FakeStore)
+    cfg = type(
+        "Cfg",
+        (),
+        {
+            "slack_bot_token": "xoxb-x",
+            "slack_app_token": "xapp-x",
+            "slack_channel": "C1",
+            "database_url": "postgresql://x/y",
+            "approver_ids": frozenset({"U1"}),
+            "trip_transport": "11",
+            "require_slack": lambda self: None,
+        },
+    )()
+    slackd.build_app(cfg)
+
+    def submit(user="U1", trigger="T-1", **typed):
+        acks = []
+        body = {"user": {"id": user}, "trigger_id": trigger}
+        app.handlers[TRIP_CALLBACK](
+            ack=lambda **kw: acks.append(kw),
+            body=body,
+            view={"state": {"values": modal_state(**typed)}},
+            client=client,
+        )
+        return acks
+
+    def press(user="U1"):
+        body = {"user": {"id": user}, "trigger_id": "T-0", "channel": {"id": "C1"}}
+        app.handlers[ADD_TRIP](ack=lambda: None, body=body, client=client)
+
+    return SimpleNamespace(submit=submit, press=press, recorded=recorded, said=said, opened=opened)
+
+
+def test_a_trip_typed_in_slack_is_recorded_once(slack):
+    assert slack.submit() == [{}]
+    assert slack.submit() == [{}], "a redelivered submission is acked and ignored"
+    (trip,) = slack.recorded
+    assert (trip["day"], trip["km"], trip["actor"]) == (SEP_3, Decimal("42.5"), "U1")
+    assert "Trip 1 recorded by <@U1>: Thu 03-09-2026, 42,50 km, Office → Venue" in slack.said[0]
+
+
+def test_a_trip_that_does_not_add_up_is_sent_back_and_not_recorded(slack):
+    (ack,) = slack.submit(km="0", purpose="")
+    assert ack["response_action"] == "errors"
+    assert set(ack["errors"]) == {"km", "purpose"}
+    assert slack.recorded == []
+
+
+def test_only_an_approver_can_add_a_trip(slack):
+    (ack,) = slack.submit(user="U2")
+    assert ack["response_action"] == "errors" and slack.recorded == []
+    slack.press(user="U2")
+    assert slack.opened == [] and slack.said == ["You are not on the approver list."]
+    slack.press()
+    assert slack.opened[0]["callback_id"] == TRIP_CALLBACK
 
 
 @pytest.fixture

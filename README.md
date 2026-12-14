@@ -126,7 +126,8 @@ no draft: its only button, *Aanmaken*, sends the claim straight to the manager.
 So on that form *Aanmaken* is the irreversible click, and it waits for a Slack
 approval the way *Declaratie insturen* does for the other two.
 
-Trips are recorded by hand. A future date is fine: it is claimed once it has
+Trips are recorded by hand, with the CLI or with **Add a trip** on the weekly
+digest once trips are on. A future date is fine: it is claimed once it has
 passed. On an office day, record only the kilometres on top of the commute,
 because the commute goes through the woon-werk form.
 

@@ -25,7 +25,7 @@ business-trip form, which files with no draft.
 | `alerts.py` | `alert()` / `notify()` post straight to Slack, never raise and never touch the database, because a dead database is something they have to report. | Slack |
 | `store.py` | The claim ledger on the shared CNPG Postgres. Raw SQL, idempotent DDL, no ORM. `claim_day` is keyed by **date**, so a day physically cannot hold both a commute and a WFH claim. `browser_lock()` is a `pg_try_advisory_lock`. `lines_digest()` binds a Slack approval to exact content. `claim_slack_interaction()` dedupes Socket Mode redeliveries. `trip` holds business trips, several a day; `trips_digest()` binds an approval to every value a trip is filed with. | Postgres |
 | `documents.py` | The jaaropgaaf: harvests InSite links (shadow roots too), `pick()`s the year's, fetches it over the signed-in context and posts it to the tax pack's intake. The real page's link is unseen until the first `--list`. | Playwright, HTTP |
-| `slack_blocks.py` | Block Kit builders: `weekly_digest()`, `approval_card()`, `trip_card()`, `decided_card()`. Pure. | none |
+| `slack_blocks.py` | Block Kit builders: `weekly_digest()`, `approval_card()`, `trip_card()`, `trip_modal()`, `decided_card()`. Pure. | none |
 | `slackd.py` | Socket Mode app. Acks first, writes one row, touches the `/tmp/healthy` heartbeat. Never drives Playwright. | Slack, Postgres |
 
 ## Data flow

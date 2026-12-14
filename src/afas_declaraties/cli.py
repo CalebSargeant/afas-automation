@@ -12,7 +12,7 @@ import signal
 import sys
 from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 from . import calendar_mcp, documents, store
@@ -32,7 +32,7 @@ from .insite import (
     open_task_for,
     submit_declaration,
 )
-from .models import DAY_CLAIMS, TRANSPORT, ClaimType, DayState, Verdict
+from .models import DAY_CLAIMS, TRANSPORT, ClaimType, DayState, Verdict, parse_trip
 from .readback import FiledLine, complete, position, read_lines, trip_position
 from .session import credentials, open_session
 from .slack_blocks import approval_card, trip_card, weekly_digest
@@ -267,7 +267,7 @@ def cmd_digest(cfg: Config, args) -> int:
     _slack(cfg).chat_postMessage(
         channel=cfg.slack_channel,
         text=f"Weekly review {start:%d-%m-%Y}",
-        blocks=weekly_digest(rows, week_start=start, trips=trips),
+        blocks=weekly_digest(rows, week_start=start, trips=trips, add_trip=cfg.trips_enabled),
     )
     logger.info("digest: posted for week of %s (%d days)", start, len(rows))
     return 0
@@ -715,44 +715,40 @@ def cmd_override(cfg: Config, args) -> int:
     return 0 if ok else 1
 
 
-#: Longest text a trip carries. The purpose is the Toelichting, kept short.
-TRIP_TEXT_MAX = 100
+#: How the CLI names each field of a trip.
+_TRIP_FLAGS = {
+    "day": "the date",
+    "km": "the distance",
+    "transport": "--transport or TRIP_TRANSPORT",
+    "origin": "--from",
+    "destination": "--to",
+    "purpose": "--purpose",
+}
 
 
 def _add_trip(cfg: Config, conn, args) -> int:
-    try:
-        day = date.fromisoformat(args.day)
-        km = Decimal(args.km.replace(",", "."))
-    except (ValueError, InvalidOperation):
-        print(
-            "trip: give the date as YYYY-MM-DD and the distance in km, e.g. 42.5", file=sys.stderr
-        )
-        return 2
-    transport = args.transport or cfg.trip_transport
-    texts = {"--purpose": args.purpose, "--from": args.origin, "--to": args.destination}
-    problems = []
-    if not (km.is_finite() and 0 < km < 1_000_000 and km.as_tuple().exponent >= -2):
-        problems.append("the distance must be more than 0 km, with at most two decimals")
-    if transport not in TRANSPORT:
-        codes = ", ".join(f"{code} {name}" for code, name in TRANSPORT.items())
-        problems.append(f"--transport or TRIP_TRANSPORT must be one of: {codes}")
-    problems += [
-        f"{flag} must be 1 to {TRIP_TEXT_MAX} characters"
-        for flag, text in texts.items()
-        if not 0 < len(text.strip()) <= TRIP_TEXT_MAX
-    ]
+    trip, problems = parse_trip(
+        args.day,
+        args.km,
+        transport=args.transport or cfg.trip_transport,
+        origin=args.origin,
+        destination=args.destination,
+        purpose=args.purpose,
+    )
     if problems:
-        print("trip: " + "; ".join(problems), file=sys.stderr)
+        said = "; ".join(f"{_TRIP_FLAGS[name]}: {text}" for name, text in problems.items())
+        print(f"trip: {said}", file=sys.stderr)
         return 2
 
+    day, km = trip["day"], trip["km"]
     trip_id = store.add_trip(
         conn,
         day,
         km,
-        transport=transport,
-        origin=args.origin.strip(),
-        destination=args.destination.strip(),
-        purpose=args.purpose.strip(),
+        transport=trip["transport"],
+        origin=trip["origin"],
+        destination=trip["destination"],
+        purpose=trip["purpose"],
         actor=args.actor,
     )
     print(f"trip {trip_id}: {day:%a %d-%m-%Y}, {_dutch_km(km)} km, recorded")

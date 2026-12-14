@@ -22,16 +22,20 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from . import store
 from .config import Config
-from .models import ClaimType
+from .models import ClaimType, parse_trip
 from .slack_blocks import (
+    ADD_TRIP,
     APPROVE,
     CORRECT,
     MODAL_CALLBACK,
     REJECT,
     SEP,
+    TRIP_CALLBACK,
     corrections_modal,
     decided_card,
     parse_decision_value,
+    read_trip_modal,
+    trip_modal,
 )
 
 logger = logging.getLogger(__name__)
@@ -235,6 +239,54 @@ def build_app(cfg: Config) -> App:
                 d.strftime("%d-%m") for d in refused
             )
         client.chat_postMessage(channel=cfg.slack_channel, text=summary)
+
+    @app.action(ADD_TRIP)
+    def handle_add_trip(ack, body, client):
+        """Open the trip modal. Recording a trip claims nothing: its month's card does."""
+        ack()
+        _touch_heartbeat()
+        user = body["user"]["id"]
+        if not authorised(user):
+            client.chat_postEphemeral(
+                channel=body["channel"]["id"], user=user, text="You are not on the approver list."
+            )
+            return
+        client.views_open(trigger_id=body["trigger_id"], view=trip_modal(cfg.trip_transport))
+
+    @app.view(TRIP_CALLBACK)
+    def handle_trip(ack, body, view, client):
+        user = body["user"]["id"]
+        if not authorised(user):
+            ack(response_action="errors", errors={"purpose": "You may not record trips."})
+            return
+        typed = read_trip_modal(view["state"]["values"])
+        trip, problems = parse_trip(
+            typed["day"],
+            typed["km"],
+            transport=typed["transport"],
+            origin=typed["origin"],
+            destination=typed["destination"],
+            purpose=typed["purpose"],
+        )
+        if problems:
+            ack(response_action="errors", errors=problems)
+            return
+        if not once(body, "trip", user):
+            ack()
+            logger.info("slackd: duplicate trip delivery ignored")
+            return
+        # Ack before the write: Slack redelivers a submission not acked within 3s.
+        ack()
+        _touch_heartbeat()
+        with store.connect(cfg.database_url) as conn:
+            trip_id = store.add_trip(conn, actor=user, **trip)
+        km = f"{trip['km']:.2f}".replace(".", ",")
+        client.chat_postMessage(
+            channel=cfg.slack_channel,
+            text=f":car: Trip {trip_id} recorded by <@{user}>: {trip['day']:%a %d-%m-%Y}, {km} km, "
+            f"{trip['origin']} → {trip['destination']}. It goes on its month's card once the "
+            "date has passed and trips are on.",
+        )
 
     return app
 

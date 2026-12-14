@@ -221,7 +221,9 @@ python -m afas_declaraties.cli trip list --period 2026-09
 python -m afas_declaraties.cli trip remove <ID>
 ```
 
-In the cluster, run these in the `slackd` pod, which has the database settings:
+With trips on, the weekly digest also has **Add a trip**, which records the same
+values from a Slack form. In the cluster, run the CLI in the `slackd` pod, which
+has the database settings:
 `kubectl exec deploy/<RELEASE>-slackd -- python -m afas_declaraties.cli trip list`.
 
 ## Tests
