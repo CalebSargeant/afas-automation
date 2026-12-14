@@ -1,7 +1,7 @@
 # Architecture map
 
 Python package `src/afas_declaraties/`, entrypoint `python -m afas_declaraties.cli`.
-Commands: `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`.
+Commands: `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `ahead`.
 `submit` is LIVE when `DRY_RUN=false` -- it clicks the irreversible
 *Declaratie insturen* action against the live portal.
 
@@ -12,7 +12,7 @@ Commands: `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `over
 | `cli.py` | argparse dispatch, one command per workload. Builds `ClassifierConfig` from `Config`, takes the browser lock, drives the rest. | - |
 | `config.py` | `Config.from_env()`, frozen dataclass. No tenant-specific defaults. Refuses to start with an empty `SLACK_APPROVER_IDS` when `DRY_RUN=false`. | env |
 | `models.py` | Domain types: `ClaimType`, `DayState`, `Verdict`, `Reason`, `CalendarEvent`, `DayClassification`. `CalendarEvent.is_desk_booking()` needs three signals to agree (all-day + organiser + subject prefix). | none, by design |
-| `classify.py` | `classify_day()` turns evidence into a verdict. `ClassifierConfig` holds everything person/tenant-specific. Rules are asymmetric: office needs positive evidence, home is the residual, contradictions become a question. | none |
+| `classify.py` | `classify_day()` turns evidence into a verdict. `ClassifierConfig` holds everything person/tenant-specific. Rules are asymmetric: office needs positive evidence, home is the residual, contradictions become a question. `plan_ahead()` plans a day not worked yet from the booking weekdays; `ahead_mismatch()` compares it with the calendar once it has passed. | none |
 | `calendar_owa.py` | Reads Outlook Web. `parse_event_label()` (pure, unit-tested against captured `aria-label` strings) + `read_week()` which returns `(events, degraded)`. `read_week()` answers a sign-in Outlook asks for on the way (`answer_sign_in`) and names the page it read (host, path, title, `lang`) and, by `label_shape()`, every label it could not use, never label text. | Playwright |
 | `calendar_mcp.py` | Reads the same calendar over the M365 MCP connector. `parse_event()` (pure, unit-tested against captured payloads) + `read_range()`, same `(events, degraded)` contract. All-day events expand across the days they span; a failed or empty read is degraded, never "no office days". | HTTPS |
 | `m365_mcp.py` | The connector transport. Device-code sign-in against Anthropic's multi-tenant app pair, refresh-token cache, JSON-RPC, and `search()` which pages and reports whether the answer is complete. Stdlib only. | HTTPS, Entra |
@@ -22,7 +22,7 @@ Commands: `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `over
 | `insite.py` | Drives the AFAS verzameldeclaratie form. `add_row` → `fill_row` (`set_text_field` / `set_reference` / `set_or_verify_quantity`) → `verify_row` → `confirm_row`, then `create_draft`. `PortalChanged` vs `InSiteError` is the retry/stop distinction. | Playwright |
 | `readback.py` | What AFAS holds. `read_lines()` walks every page of *Mijn declaraties*, `parse_lines()` is pure and raises `PortalChanged` on anything it cannot read, `position()` sorts days into filed / draft / absent / conflict. Build and submit trust this over the ledger. `complete()` refuses a read missing a day the ledger has as submitted; reads that decide go through it, reads that confirm a click do not. | Playwright |
 | `alerts.py` | `alert()` / `notify()` post straight to Slack, never raise and never touch the database, because a dead database is something they have to report. | Slack |
-| `store.py` | The claim ledger on the shared CNPG Postgres. Raw SQL, idempotent DDL, no ORM. `claim_day` is keyed by **date**, so a day physically cannot hold both a commute and a WFH claim. `browser_lock()` is a `pg_try_advisory_lock`. `lines_digest()` binds a Slack approval to exact content. `claim_slack_interaction()` dedupes Socket Mode redeliveries. | Postgres |
+| `store.py` | The claim ledger on the shared CNPG Postgres. Raw SQL, idempotent DDL, no ORM. `claim_day` is keyed by **date**, so a day physically cannot hold both a commute and a WFH claim. `browser_lock()` is a `pg_try_advisory_lock`. `lines_digest()` binds a Slack approval to exact content. `claim_slack_interaction()` dedupes Socket Mode redeliveries. `ahead_request` holds months asked to be claimed ahead; `question_day()` takes a mismatched day out of the claim and never touches a submitted one. | Postgres |
 | `documents.py` | The jaaropgaaf: harvests InSite links (shadow roots too), `pick()`s the year's, fetches it over the signed-in context and posts it to the tax pack's intake. The real page's link is unseen until the first `--list`. | Playwright, HTTP |
 | `slack_blocks.py` | Block Kit builders: `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. | none |
 | `slackd.py` | Socket Mode app. Acks first, writes one row, touches the `/tmp/healthy` heartbeat. Never drives Playwright. | Slack, Postgres |

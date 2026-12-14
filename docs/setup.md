@@ -30,6 +30,7 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `REQUIRE_CALENDAR_EVENTS` | no | `true` | A working window with no calendar entries at all becomes a question, not a week at home. |
 | `BOOKING_ORGANISERS` | no | the desk-booking tool | Comma-separated organiser names that mark a desk booking. |
 | `BOOKING_SUBJECT_PREFIXES` | no | `Booking` | Comma-separated subject prefixes, case-insensitive. |
+| `BOOKING_WEEKDAYS` | for claiming ahead | - | The weekdays a desk is booked, e.g. `mon,thu`. Required by the `ahead` job. |
 | `EXCLUDED_DATES` | no | - | Comma-separated ISO dates never claimed. |
 | `OP_DOCKER_IMAGE` | no | - | Local dev only. See below. |
 | `DOCUMENTS_PAGE_PATH` | for jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf. Find it with `jaaropgaaf --list`. |
@@ -234,6 +235,7 @@ helm template afas-declaraties charts/afas-declaraties \
 | `digest` | CronJob | Fridays 16:00 | |
 | `build` | CronJob | daily 06:00 | browser only when a month has work, respects `DRY_RUN` |
 | `submit` | CronJob | daily 07:00 | browser, respects `DRY_RUN`; no-op unless a period is approved |
+| `ahead` | CronJob | every 10 min, 07:00 to 21:50 | browser only when a month was asked to be claimed ahead; off by default, needs `config.bookingWeekdays` |
 | `slackd` | Deployment | always on | exactly 1 replica |
 
 All CronJobs set `spec.timeZone: Europe/Amsterdam` so the schedule stays correct

@@ -171,6 +171,32 @@ new card.
 Without this job the approval click updates Postgres and stops there: the last
 step into AFAS stays manual, which is the thing the pipeline exists to remove.
 
+### Claim ahead
+
+A month can be due before it ends. Asking for it (the digest's *Claim the rest of
+\<month\> now*, or `cli ahead`) writes one row to `ahead_request`; `slackd` does no
+more than that. The `ahead` job looks every ten minutes, takes the request before
+anything signs in, and then:
+
+1. Reads the calendar from today to the end of the month, like `classify` does.
+2. Plans each working day not yet in the ledger from `BOOKING_WEEKDAYS`: office on
+   those weekdays, home on the rest. A weekend, an excluded date, leave in the
+   calendar or a calendar it could not read leaves the day for `classify`.
+   `plan_ahead()` is the rule and has no I/O.
+3. Records each planned day with the reason `planned_ahead`, then runs `build`
+   for that month. Its card is headed *(claimed ahead)* and lists those days.
+
+A request that failed stays `failed` and is not taken again until someone asks
+again, because a run that signs in is never retried on its own.
+
+`classify` treats a `planned_ahead` day it has not been told about by a human as
+fixed: it compares the calendar with the plan instead of recording over it. A
+mismatch (`ahead_mismatch()`: no booking on an office day, a booking on a home
+day, leave on either) is said once in Slack. A day not yet submitted also goes to
+`needs_input` with the reason `ahead_mismatch`, which voids any approval for it.
+A submitted day is left exactly as it is, and the message says to correct it with
+the manager.
+
 ### Alerts
 
 `alerts.alert()` posts straight to the Slack channel and never raises. It does not

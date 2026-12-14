@@ -49,6 +49,7 @@ python -m afas_declaraties.cli digest --week 2026-08-31
 python -m afas_declaraties.cli build --period 2026-08     # respects DRY_RUN
 python -m afas_declaraties.cli slackd
 python -m afas_declaraties.cli override 2026-08-31 office --actor caleb
+python -m afas_declaraties.cli ahead --period 2026-12   # claim the rest of a month now
 # verdicts: office | home | absent.  `submit` is LIVE when DRY_RUN=false.
 
 # Container. Target arch is arm64 (the cloud tier is arm64 nodes).
