@@ -123,6 +123,11 @@ config:
   bookingOrganisers: ""
   bookingSubjectPrefixes: ""
 
+  # The weekdays a desk is booked, e.g. "mon,thu". Claiming a month ahead plans
+  # these as office days and the other working days as home. Required by
+  # jobs.ahead; with it set, the weekly digest offers "Claim the rest of <month>".
+  bookingWeekdays: ""
+
   # Comma-separated ISO dates that must never be claimed (leave, public
   # holidays the calendar does not carry).
   excludedDates: ""
@@ -379,6 +384,38 @@ jobs:
       - afas_declaraties.cli
     args:
       - submit
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1536Mi
+
+  # Claim ahead: every ten minutes in the day, read the one table where Slack or
+  # the CLI asks for a month to be claimed before it ends. Most runs stop there.
+  # Asked, it plans the rest of the month from config.bookingWeekdays, then
+  # builds it like `build --period`, ending at the approval card. A request is
+  # taken before anything signs in, so a failed run is not retried on its own.
+  # It signs in like build does: give it the same nodeSelector.
+  ahead:
+    enabled: false
+    schedule: "*/10 7-21 * * *"
+    timeZone: Europe/Amsterdam
+    browser: true
+    concurrencyPolicy: Forbid
+    startingDeadlineSeconds: 600
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 3
+    backoffLimit: 0
+    activeDeadlineSeconds: 1800
+    command:
+      - python
+      - -m
+      - afas_declaraties.cli
+    args:
+      - ahead
+      - --run
     resources:
       requests:
         cpu: 300m

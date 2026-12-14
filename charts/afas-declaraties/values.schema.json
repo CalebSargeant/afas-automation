@@ -186,6 +186,11 @@
         "bookingSubjectPrefixes": {
           "type": "string"
         },
+        "bookingWeekdays": {
+          "type": "string",
+          "description": "The weekdays a desk is booked, e.g. mon,thu. Claiming a month ahead plans these as office days and the other working days as home.",
+          "pattern": "^$|^(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun))*$"
+        },
         "excludedDates": {
           "type": "string",
           "description": "Comma-separated ISO dates.",

@@ -34,6 +34,7 @@ config:
   # The browser-free calendar path. classify needs no Chromium with it, so
   # the job's browser flag is turned off below to match.
   calendarSource: mcp
+  bookingWeekdays: "mon,thu"
   excludedDates: "2026-01-01,2026-04-27"
   extra:
     EXAMPLE_EXTRA_KEY: example-value
@@ -41,6 +42,9 @@ config:
 jobs:
   classify:
     browser: false
+  # Off by default; on here so its guard and CronJob are rendered.
+  ahead:
+    enabled: true
 
 # Exercise the placement passthroughs, which are empty in values.yaml.
 nodeSelector:
