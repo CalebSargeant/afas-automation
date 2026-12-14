@@ -285,6 +285,11 @@ def _check_ahead(cfg: Config, conn, prior: dict, seen) -> None:
             f"{day:%a %d-%m-%Y} was claimed ahead as {what}, but the calendar shows {found}. "
             "It is left out of the claim until you correct the day."
         )
+        if prior["state"] == DayState.DRAFTED:
+            text += (
+                " It is still on the draft in AFAS; delete that draft before the corrected "
+                "claim is built."
+            )
     _alert_once(cfg, conn, f"ahead:{day.isoformat()}", text)
 
 
@@ -713,7 +718,9 @@ def _run_ahead(cfg: Config, today: date) -> int:
         code = cmd_build(cfg, argparse.Namespace(period=f"{year}-{period:02d}"))
         ok = code == 0 and ok
         with store.connect(cfg.database_url) as conn:
-            store.set_ahead_state(conn, year, period, "done", note=f"build exited {code}")
+            store.set_ahead_state(
+                conn, year, period, "done" if code == 0 else "failed", note=f"build exited {code}"
+            )
     return 0 if ok else 1
 
 

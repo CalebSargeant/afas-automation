@@ -390,6 +390,28 @@ def test_a_day_claimed_ahead_that_went_otherwise_is_asked_about(conn, cfg, monke
 
 
 @pg
+def test_a_drafted_day_claimed_ahead_that_went_otherwise_cannot_be_approved(conn, cfg, monkeypatch):
+    """The live case: the ahead job drafts every day at once, so the mismatch finds `drafted`."""
+    store.record_day(conn, DayClassification(MON, Verdict.OFFICE, [Reason.PLANNED_AHEAD]))
+    store.mark_days_state(conn, [MON], cli.DayState.DRAFTED)
+    digest = store.lines_digest([MON], ClaimType.COMMUTE)
+    store.upsert_submission(conn, 2026, 12, ClaimType.COMMUTE, digest, 1, "awaiting_approval")
+    portal = Portal(monkeypatch, [booking(TUE)])
+
+    args = argparse.Namespace(since=MON.isoformat(), until=MON.isoformat(), window=9)
+    assert cli.cmd_classify(cfg, args) == 0
+
+    day = ledger(conn)[MON]
+    assert (day["state"], day["reasons"]) == ("needs_input", ["planned_ahead", "ahead_mismatch"])
+    assert store.claimable_days(conn, 2026, 12, ClaimType.COMMUTE) == []
+    assert store.get_submission(conn, 2026, 12, ClaimType.COMMUTE)["state"] == "awaiting_approval"
+    ok, why = store.approve_submission(conn, 2026, 12, ClaimType.COMMUTE, digest, "U1")
+    assert not ok and "the claim changed" in why, "the old card can no longer approve it"
+    assert len(portal.alerts) == 1
+    assert "still on the draft in AFAS; delete that draft" in portal.alerts[0]
+
+
+@pg
 def test_a_failed_run_is_not_retried_until_asked_again(conn, cfg, monkeypatch):
     portal = Portal(monkeypatch)
 
@@ -406,6 +428,15 @@ def test_a_failed_run_is_not_retried_until_asked_again(conn, cfg, monkeypatch):
     assert len(portal.alerts) == 1 and portal.sessions == 0, "nothing ran on its own"
     store.request_ahead(conn, 2026, 12, "U1")
     assert request_state(conn) == ["pending"]
+
+
+@pg
+def test_a_request_whose_build_failed_is_marked_failed(conn, cfg, monkeypatch):
+    Portal(monkeypatch, [leave(date(2026, 12, 23))])
+    monkeypatch.setattr(cli, "cmd_build", lambda cfg, args: 1)
+    store.request_ahead(conn, 2026, 12, "U1")
+    assert cli._run_ahead(cfg, MON) == 1
+    assert request_state(conn) == ["failed"]
 
 
 @pg
