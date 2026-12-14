@@ -6,6 +6,7 @@ without a workspace, and so the approval encoding has one definition.
 
 from __future__ import annotations
 
+import calendar
 from datetime import date
 
 from .models import ClaimType
@@ -19,6 +20,7 @@ APPROVE = "period_approve"
 REJECT = "period_reject"
 CORRECT = "open_corrections"
 MODAL_CALLBACK = "day_corrections"
+AHEAD = "claim_ahead"
 
 _CHOICES = [
     ("office", "Office (commute)"),
@@ -53,14 +55,17 @@ def approval_card(
     unrecorded: list[date] | None = None,
     open_drafts: list[date] | None = None,
     top_up: bool = False,
+    ahead: list[date] | None = None,
 ) -> list[dict]:
     """The monthly ask. Everything that will be filed is shown before approval.
 
     A top-up carries days that came after the month was filed, as a declaration of its own.
+    Days claimed ahead are named, because they had not happened when they were planned.
     """
     label = "commute" if claim_type is ClaimType.COMMUTE else "work-from-home"
     day_lines = "\n".join(f"• {d.strftime('%a %d-%m-%Y')}" for d in days) or "_no days_"
     title = f"{label.capitalize()} claim — {period:02d}/{year}" + (" (top-up)" if top_up else "")
+    title += " (claimed ahead)" if ahead else ""
 
     blocks: list[dict] = [
         {"type": "header", "text": {"type": "plain_text", "text": title}},
@@ -98,6 +103,13 @@ def approval_card(
         ),
         (":white_check_mark:", "Already in AFAS", already, "Not claimed again on this card."),
         (":warning:", "Open draft in AFAS", open_drafts, "Blocks submitting this claim type."),
+        (
+            ":crystal_ball:",
+            "Claimed ahead",
+            ahead,
+            "Planned from the weekly pattern before they happened. Each is checked against "
+            "the calendar once it has passed, and a mismatch is asked about here.",
+        ),
     ):
         if listed:
             names = ", ".join(d.strftime("%d-%m") for d in listed)
@@ -151,8 +163,9 @@ def approval_card(
                         "title": {"type": "plain_text", "text": "Submit for good?"},
                         "text": {
                             "type": "mrkdwn",
-                            "text": f"*{len(days)}* {label} days for period {period:02d}/{year}. "
-                            "This cannot be undone and goes to your manager.",
+                            "text": f"*{len(days)}* {label} days for period {period:02d}/{year}"
+                            + (f", {len(ahead)} of them claimed ahead" if ahead else "")
+                            + ". This cannot be undone and goes to your manager.",
                         },
                         "confirm": {"type": "plain_text", "text": "Submit"},
                         "deny": {"type": "plain_text", "text": "Cancel"},
@@ -181,8 +194,26 @@ def decided_card(blocks: list[dict], outcome: str) -> list[dict]:
     return kept + [{"type": "section", "text": {"type": "mrkdwn", "text": outcome}}]
 
 
-def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
-    """The weekly review. Unresolved days lead, because they need an answer."""
+def ahead_value(year: int, period: int) -> str:
+    return SEP.join([str(year), str(period)])
+
+
+def parse_ahead_value(raw: str) -> tuple[int, int]:
+    """Strict, like the decision value: a month this cannot read is refused."""
+    parts = raw.split(SEP)
+    if len(parts) != 2 or not all(p.isdigit() for p in parts) or not 1 <= int(parts[1]) <= 12:
+        raise ValueError(f"malformed month value: {raw!r}")
+    return int(parts[0]), int(parts[1])
+
+
+def weekly_digest(
+    rows: list[dict], *, week_start: date, ahead: tuple[int, int] | None = None
+) -> list[dict]:
+    """The weekly review. Unresolved days lead, because they need an answer.
+
+    ``ahead`` offers to claim the rest of that month now, for when it is due
+    before it ends.
+    """
     needs = [r for r in rows if r["state"] == "needs_input"]
     settled = [r for r in rows if r["state"] != "needs_input"]
 
@@ -217,20 +248,39 @@ def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
             }
         )
 
-    blocks.append(
+    buttons = [
         {
-            "type": "actions",
-            "block_id": "week_actions",
-            "elements": [
-                {
-                    "type": "button",
-                    "action_id": CORRECT,
-                    "text": {"type": "plain_text", "text": "Correct days"},
-                    "value": f"week{SEP}{week_start.isoformat()}",
-                }
-            ],
+            "type": "button",
+            "action_id": CORRECT,
+            "text": {"type": "plain_text", "text": "Correct days"},
+            "value": f"week{SEP}{week_start.isoformat()}",
         }
-    )
+    ]
+    if ahead:
+        year, period = ahead
+        buttons.append(
+            {
+                "type": "button",
+                "action_id": AHEAD,
+                "text": {
+                    "type": "plain_text",
+                    "text": f"Claim the rest of {calendar.month_name[period]} now",
+                },
+                "value": ahead_value(year, period),
+                "confirm": {
+                    "title": {"type": "plain_text", "text": "Claim ahead?"},
+                    "text": {
+                        "type": "mrkdwn",
+                        "text": f"The working days left in {period:02d}/{year} are claimed now, "
+                        "before they happen: office on the booking weekdays, home on the "
+                        "rest, leave left out. A card to approve follows.",
+                    },
+                    "confirm": {"type": "plain_text", "text": "Claim ahead"},
+                    "deny": {"type": "plain_text", "text": "Cancel"},
+                },
+            }
+        )
+    blocks.append({"type": "actions", "block_id": "week_actions", "elements": buttons})
     return blocks
 
 

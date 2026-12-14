@@ -17,7 +17,7 @@ from pathlib import Path
 from . import calendar_mcp, documents, store
 from .alerts import alert, notify
 from .calendar_owa import read_week
-from .classify import ClassifierConfig, classify_day
+from .classify import ClassifierConfig, ahead_mismatch, classify_day, plan_ahead
 from .config import Config, ConfigError
 from .entra import sign_in
 from .insite import (
@@ -29,7 +29,7 @@ from .insite import (
     open_task_for,
     submit_declaration,
 )
-from .models import ClaimType, DayState, Verdict
+from .models import ClaimType, DayState, Reason, Verdict
 from .readback import FiledLine, complete, position, read_lines
 from .session import credentials, open_session
 from .slack_blocks import approval_card, weekly_digest
@@ -47,7 +47,7 @@ _UNSETTLED_STATES = {"in_flight", "needs_reconciliation"}
 #: A card is out and the next move is a human's.
 _WAITING_STATES = {"awaiting_approval", "approved", "rejected"}
 #: The commands a schedule runs, so nobody is watching their terminal.
-_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf"}
+_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf", "ahead"}
 
 
 def _classifier(cfg: Config) -> ClassifierConfig:
@@ -227,6 +227,12 @@ def cmd_classify(cfg: Config, args) -> int:
                 if degraded and prior:
                     day += timedelta(days=1)
                     continue
+                if prior and _claimed_ahead(prior):
+                    # Claimed before it happened: compared with what happened, never rewritten.
+                    seen = classify_day(day, [e for e in events if e.day == day], config=cc)
+                    _check_ahead(cfg, conn, prior, seen)
+                    day += timedelta(days=1)
+                    continue
                 # Only an office verdict matters here: it is the one whose
                 # disappearance from the calendar needs a human to adjudicate.
                 previous_verdict = (
@@ -249,6 +255,39 @@ def cmd_classify(cfg: Config, args) -> int:
     return 0
 
 
+def _claimed_ahead(row: dict) -> bool:
+    """A day planned ahead that no human has decided since."""
+    reasons = row.get("reasons") or []
+    return (
+        Reason.PLANNED_AHEAD in reasons
+        and Reason.HUMAN_OVERRIDE not in reasons
+        and bool(row.get("claim_type"))
+    )
+
+
+def _check_ahead(cfg: Config, conn, prior: dict, seen) -> None:
+    """A day claimed ahead, once it has passed. A mismatch is a question, never a rewrite."""
+    if Reason.AHEAD_MISMATCH in prior["reasons"]:
+        return
+    claimed = ClaimType(prior["claim_type"])
+    found = ahead_mismatch(claimed, seen)
+    if not found:
+        return
+    day, what = prior["day"], "office" if claimed is ClaimType.COMMUTE else "home"
+    if prior["state"] == DayState.SUBMITTED:
+        text = (
+            f"{day:%a %d-%m-%Y} was claimed ahead as {what} and is with the manager, but the "
+            f"calendar shows {found}. AFAS has no undo: correct it with your manager."
+        )
+    else:
+        store.question_day(conn, day)
+        text = (
+            f"{day:%a %d-%m-%Y} was claimed ahead as {what}, but the calendar shows {found}. "
+            "It is left out of the claim until you correct the day."
+        )
+    _alert_once(cfg, conn, f"ahead:{day.isoformat()}", text)
+
+
 def cmd_digest(cfg: Config, args) -> int:
     """Post the weekly review, so mistakes surface while they are still memorable."""
     start = _monday(
@@ -259,10 +298,15 @@ def cmd_digest(cfg: Config, args) -> int:
     if not rows:
         alert(cfg, f"no days recorded for the week of {start:%d-%m-%Y}.")
         return 0
+    today = date.today()
     _slack(cfg).chat_postMessage(
         channel=cfg.slack_channel,
         text=f"Weekly review {start:%d-%m-%Y}",
-        blocks=weekly_digest(rows, week_start=start),
+        blocks=weekly_digest(
+            rows,
+            week_start=start,
+            ahead=(today.year, today.month) if cfg.booking_weekdays else None,
+        ),
     )
     logger.info("digest: posted for week of %s (%d days)", start, len(rows))
     return 0
@@ -301,6 +345,11 @@ def _post_card(
         return
     top_up = store.open_round(conn, year, period, claim_type) > 1
     what = f"{claim_type.value} {period:02d}/{year}" + (" (top-up)" if top_up else "")
+    ahead = {
+        r["day"]
+        for r in store.days_in_period(conn, year, period)
+        if Reason.PLANNED_AHEAD in (r["reasons"] or [])
+    }
     _slack(cfg).chat_postMessage(
         channel=cfg.slack_channel,
         text=f"Claim {what} ready",
@@ -316,6 +365,7 @@ def _post_card(
             unrecorded=_unrecorded_weekdays(conn, year, period),
             open_drafts=open_drafts or [],
             top_up=top_up,
+            ahead=[d for d in days if d in ahead],
         ),
     )
 
@@ -565,6 +615,122 @@ def cmd_override(cfg: Config, args) -> int:
         )
     print(f"{args.day} -> {args.verdict}: {'applied' if ok else 'refused (already submitted)'}")
     return 0 if ok else 1
+
+
+def _plan_ahead(cfg: Config, conn, year: int, period: int, today: date) -> tuple[list, list, list]:
+    """The month's working days from today on, recorded from the weekly pattern.
+
+    Returns what was planned, the working days left for classify once they have
+    passed (leave or a holiday), and the ones the calendar could not say about.
+    Nothing is recorded unless the calendar could say about every day.
+    """
+    start, end = max(today, date(year, period, 1)), store.period_end(year, period)
+    if start > end:
+        return [], [], []
+    decided = {r["day"] for r in store.days_between(conn, start, end)}
+    events, unread, problem = _read_calendar(cfg, start, end)
+    if problem:
+        logger.warning("ahead: calendar read for %02d/%d: %s", period, year, problem)
+    cc = _classifier(cfg)
+    planned, left, unreadable = [], [], []
+    for day in (start + timedelta(days=n) for n in range((end - start).days + 1)):
+        if day in decided or day.weekday() not in cc.working_weekdays:
+            continue
+        result = plan_ahead(
+            day,
+            [e for e in events if e.day == day],
+            config=cc,
+            office_weekdays=cfg.booking_weekdays,
+            calendar_degraded=day in unread,
+        )
+        if result is None:
+            (unreadable if day in unread else left).append(day)
+            continue
+        planned.append(result)
+    if not unreadable:
+        for result in planned:
+            store.record_day(conn, result)
+    return planned, left, unreadable
+
+
+def _run_ahead(cfg: Config, today: date) -> int:
+    """Plan and build each month someone asked to claim ahead. Runs every few minutes.
+
+    Most runs read one table and stop. A request is taken before anything signs
+    in, so a run that fails is not retried until someone asks again.
+    """
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        requested = store.pending_ahead(conn)
+        if not requested:
+            logger.info("ahead: nothing asked for")
+            return 0
+        if not cfg.booking_weekdays:
+            _alert_once(
+                cfg,
+                conn,
+                f"ahead-weekdays:{requested}",
+                "Claiming ahead needs BOOKING_WEEKDAYS, the weekdays a desk is booked "
+                "(e.g. mon,thu). The request waits until it is set.",
+            )
+            return 2
+        planned = []
+        with store.browser_lock(conn) as got:
+            if not got:
+                logger.info("ahead: another browser job holds the lock; the request waits")
+                return 0
+            for year, period in requested:
+                store.set_ahead_state(conn, year, period, "started")
+                try:
+                    days, left, unreadable = _plan_ahead(cfg, conn, year, period, today)
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("ahead: %02d/%d", period, year)
+                    store.set_ahead_state(conn, year, period, "failed", note=_failure(exc))
+                    alert(cfg, f"claiming {period:02d}/{year} ahead failed: {_failure(exc)}")
+                    continue
+                if unreadable:
+                    # Leave could hide on those days. Half a month is not built.
+                    store.set_ahead_state(conn, year, period, "failed", note="calendar unread")
+                    alert(
+                        cfg,
+                        f"claiming {period:02d}/{year} ahead: the calendar could not be read, or "
+                        f"showed nothing at all, for {_dates(unreadable)}. Nothing was planned or built; "
+                        "ask again once it reads.",
+                    )
+                    continue
+                office = [d.day for d in days if d.verdict is Verdict.OFFICE]
+                home = [d.day for d in days if d.verdict is Verdict.HOME]
+                notify(
+                    cfg,
+                    f":crystal_ball: Claiming {period:02d}/{year} ahead from the weekly pattern: "
+                    f"office {_dates(office) or 'none'}; home {_dates(home) or 'none'}."
+                    + (f" Left until they have passed: {_dates(left)}." if left else ""),
+                )
+                planned.append((year, period))
+
+    ok = True
+    for year, period in planned:
+        code = cmd_build(cfg, argparse.Namespace(period=f"{year}-{period:02d}"))
+        ok = code == 0 and ok
+        with store.connect(cfg.database_url) as conn:
+            store.set_ahead_state(conn, year, period, "done", note=f"build exited {code}")
+    return 0 if ok else 1
+
+
+def cmd_ahead(cfg: Config, args) -> int:
+    """Claim the rest of a month before it ends, or with --run, do what was asked."""
+    today = date.today()
+    if args.run:
+        return _run_ahead(cfg, today)
+    target = date.fromisoformat(args.period + "-01") if args.period else today
+    if store.period_end(target.year, target.month) < today:
+        print(f"{target:%m/%Y} is over, so it is claimed the usual way")
+        return 1
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        store.request_ahead(conn, target.year, target.month, args.actor)
+    print(f"{target:%m/%Y}: asked to claim ahead; the ahead job plans and builds it next")
+    return 0
 
 
 def cmd_slackd(cfg: Config, args) -> int:
@@ -898,6 +1064,12 @@ def main(argv: list[str] | None = None) -> int:
         help="post the document links InSite shows, and fetch nothing",
     )
     p.set_defaults(func=cmd_jaaropgaaf)
+
+    p = sub.add_parser("ahead", help="claim the rest of a month before it ends")
+    p.add_argument("--period", help="YYYY-MM (default: this month)")
+    p.add_argument("--actor", default="cli")
+    p.add_argument("--run", action="store_true", help="plan and build what was asked for")
+    p.set_defaults(func=cmd_ahead)
 
     p = sub.add_parser("override", help="record a human decision for one day")
     p.add_argument("day")
