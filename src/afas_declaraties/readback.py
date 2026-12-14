@@ -288,8 +288,16 @@ def _amount(text: str | None) -> Decimal | None:
     return value if value.is_finite() else None
 
 
-def trip_position(lines: Iterable[FiledLine], trips: Iterable[tuple[date, Decimal]]) -> Position:
+def trip_position(
+    lines: Iterable[FiledLine],
+    trips: Iterable[tuple[date, Decimal]],
+    settled: Iterable[tuple[date, Decimal]] = (),
+) -> Position:
     """Sort trips, given as (date, km), by what AFAS shows for them.
+
+    `settled` are trips the ledger already holds as filed. Each takes one
+    matching line off what AFAS shows for its date, so an earlier trip on the
+    same date does not count against a new one; only the leftover lines decide.
 
     The list shows a trip's date and kilometres, not which trip it was, so the
     trips on one date stand together: filed when AFAS holds exactly their
@@ -303,6 +311,12 @@ def trip_position(lines: Iterable[FiledLine], trips: Iterable[tuple[date, Decima
     for line in lines:
         if line.claim_type is ClaimType.TRIP:
             held.setdefault(line.day, []).append(line)
+    for day, km in settled:
+        here = held.get(day, [])
+        for i, line in enumerate(here):
+            if _amount(line.quantity) == Decimal(str(km)) and line.status in STATUS_FILED:
+                del here[i]
+                break
 
     filed, absent, conflict = [], [], []
     for day, kms in sorted(wanted.items()):

@@ -378,3 +378,23 @@ def test_a_trip_not_with_the_manager_is_not_filed(status):
     """The form has no draft, so a trip in any other state is something to look at."""
     pos = trip_position([trip(status=status)], [(TRIP_DAY, "42.50")])
     assert pos.conflict == [TRIP_DAY]
+
+
+def test_a_new_trip_beside_one_already_filed_that_day_is_absent():
+    """The ledger's filed trip takes its own AFAS line off the date; the new one decides alone."""
+    lines = [trip(amount="42,50")]
+    pos = trip_position(lines, [(TRIP_DAY, "8.00")], settled=[(TRIP_DAY, "42.50")])
+    assert pos.absent == [TRIP_DAY]
+    assert pos.conflict == []
+
+
+def test_a_new_trip_beside_a_filed_one_is_filed_once_both_are_in_afas():
+    lines = [trip(amount="42,50"), trip(amount="8,00")]
+    pos = trip_position(lines, [(TRIP_DAY, "8.00")], settled=[(TRIP_DAY, "42.50")])
+    assert pos.filed == [TRIP_DAY]
+
+
+def test_a_settled_trip_takes_off_one_line_only():
+    lines = [trip(amount="42,50"), trip(amount="42,50")]
+    pos = trip_position(lines, [(TRIP_DAY, "8.00")], settled=[(TRIP_DAY, "42.50")])
+    assert pos.conflict == [TRIP_DAY]

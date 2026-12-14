@@ -574,6 +574,18 @@ def _post_trip_card(
     )
 
 
+def _settled_trips(conn, trips: list[dict]) -> list[tuple[date, Decimal]]:
+    """Trips the ledger already filed on the dates of these, as (date, km)."""
+    if not trips:
+        return []
+    days = [t["day"] for t in trips]
+    return [
+        (t["day"], t["km"])
+        for t in store.trips_between(conn, min(days), max(days))
+        if t["state"] == DayState.SUBMITTED.value and t["day"] in set(days)
+    ]
+
+
 def _build_trips(cfg: Config, conn, page, year: int, period: int, trips: list[dict]) -> bool:
     """A month's trips to a card. True unless a human has to step in.
 
@@ -581,7 +593,11 @@ def _build_trips(cfg: Config, conn, page, year: int, period: int, trips: list[di
     form Aanmaken files the claim with no draft first, so it waits for the approval.
     """
     label = f"trip {period:02d}/{year}"
-    pos = trip_position(_whole_list(cfg, conn, page), [(t["day"], t["km"]) for t in trips])
+    pos = trip_position(
+        _whole_list(cfg, conn, page),
+        [(t["day"], t["km"]) for t in trips],
+        _settled_trips(conn, trips),
+    )
 
     def on(days: list[date]) -> list[dict]:
         wanted = set(days)
@@ -596,7 +612,8 @@ def _build_trips(cfg: Config, conn, page, year: int, period: int, trips: list[di
             cfg,
             f"{label}: AFAS holds other trip lines on {_dates(sorted(set(pos.conflict)))}. "
             "Left out: check AFAS, then `trip remove` the trip and add it again if it is "
-            "still to be claimed.",
+            "still to be claimed. If AFAS holds a trip on that date that the ledger has not "
+            "recorded as filed, adding it again conflicts every time: file the trip by hand.",
         )
 
     todo = on(pos.absent)
@@ -963,7 +980,8 @@ def _file_trips(cfg: Config, conn, page, row: dict) -> bool:
 
     days = sorted(t["day"] for t in trips)
     pairs = [(t["day"], t["km"]) for t in trips]
-    pos = trip_position(_whole_list(cfg, conn, page), pairs)
+    settled = _settled_trips(conn, trips)
+    pos = trip_position(_whole_list(cfg, conn, page), pairs, settled)
     if pos.filed == days:
         _record_trips_filed(cfg, conn, year, period, trips)
         return True
@@ -984,7 +1002,7 @@ def _file_trips(cfg: Config, conn, page, row: dict) -> bool:
     try:
         for trip in trips:
             fill_trip(page, _trip_url(cfg), _trip_line(trip), dry_run=cfg.dry_run)
-        after = trip_position(read_lines(page, cfg.insite_host, cfg.claims_page), pairs)
+        after = trip_position(read_lines(page, cfg.insite_host, cfg.claims_page), pairs, settled)
     except Exception as exc:  # noqa: BLE001
         store.set_submission_state(
             conn, year, period, ClaimType.TRIP, "needs_reconciliation", error=str(exc)[:400]
@@ -1013,7 +1031,11 @@ def _settle_trips(cfg: Config, conn, page, row: dict) -> bool:
     year, period = row["period_year"], row["period_no"]
     label = f"trip {period:02d}/{year}"
     trips = store.claimable_trips(conn, year, period)
-    pos = trip_position(_whole_list(cfg, conn, page), [(t["day"], t["km"]) for t in trips])
+    pos = trip_position(
+        _whole_list(cfg, conn, page),
+        [(t["day"], t["km"]) for t in trips],
+        _settled_trips(conn, trips),
+    )
     filed = [t for t in trips if t["day"] in set(pos.filed)]
     if trips and len(filed) == len(trips):
         _record_trips_filed(cfg, conn, year, period, trips)
