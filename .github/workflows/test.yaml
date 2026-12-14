@@ -12,7 +12,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches-ignore: [main]
+    # Dependabot branches always get a PR, so a push run there only duplicates
+    # the pull_request run and is cancelled by it (same concurrency group).
+    branches-ignore: [main, 'dependabot/**']
   workflow_dispatch:
 
 permissions:
