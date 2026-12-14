@@ -118,6 +118,37 @@ file is handed on. Which page and link hold it differs per employer: run
 to Slack and fetches nothing, then set `DOCUMENTS_PAGE_PATH`. Until it is set, the
 scheduled run does that listing itself, once a year, and then waits.
 
+### 7. Business trips (optional)
+
+A work trip by car, such as a company event at another venue, is claimed by the
+kilometre on a form of its own. That form takes one trip per declaration and has
+no draft: its only button, *Aanmaken*, sends the claim straight to the manager.
+So on that form *Aanmaken* is the irreversible click, and it waits for a Slack
+approval the way *Declaratie insturen* does for the other two.
+
+Trips are recorded by hand. A future date is fine: it is claimed once it has
+passed. On an office day, record only the kilometres on top of the commute,
+because the commute goes through the woon-werk form.
+
+```bash
+python -m afas_declaraties.cli trip add 2026-09-03 42.5 --purpose "<PLACEHOLDER>" \
+  --from "<PLACEHOLDER>" --to "<PLACEHOLDER>"
+python -m afas_declaraties.cli trip list --period 2026-09
+python -m afas_declaraties.cli trip remove <ID>
+```
+
+Trips follow the month. Once it is due, `build` reads *Mijn declaraties* and marks
+any trip AFAS already holds as filed. It enters each remaining trip on the real
+form, reads every field back, and posts one card with every trip, its kilometres
+and the distance AFAS works out for the route. It never clicks *Aanmaken*. The
+Approve button is bound to a digest of every value a trip is filed with.
+`submit` checks that digest once more, sends each trip, and counts them as filed
+only when *Mijn declaraties* shows each one with the manager, by date and
+*Aantal*.
+
+Trips are off unless `TRIPS_ENABLED=true`, and `DRY_RUN` still applies. With trips
+on and no `TRIP_PAGE_PATH`, `build` refuses to run.
+
 ### When something goes wrong
 
 A failed or skipped run posts to the Slack channel directly, without touching the
@@ -164,6 +195,9 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `TAX_INTAKE_URL` | For jaaropgaaf | - | The tax pack's intake endpoint, e.g. `<PLACEHOLDER>` |
 | `TAX_INTAKE_TOKEN` | For jaaropgaaf | - | Bearer token the intake checks. A credential |
 | `TAX_INTAKE_ITEM` | No | `jaaropgaaf-afas` | The tax pack checklist item the file fills |
+| `TRIPS_ENABLED` | No | `false` | `true` claims the business trips recorded with `trip add`. `DRY_RUN` still applies |
+| `TRIP_PAGE_PATH` | If trips are on | - | The whole path of the business-kilometre form, from the vault like the other page slugs, e.g. `<PLACEHOLDER>`. `build` refuses to run with trips on and this unset |
+| `TRIP_TRANSPORT` | For `trip add` | - | AFAS transport code a trip is recorded with when `--transport` is not given: `11` petrol, `12` diesel, `13` (plug-in) hybrid, `14` electric, `15` other fuel, `21` motorbike |
 
 Nothing has a tenant-specific default. Every identifying value arrives from the
 environment, because this repository is public.

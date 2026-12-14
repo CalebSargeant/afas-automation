@@ -26,11 +26,18 @@ its form slug; two open drafts of one claim type are refused rather than
 guessed. Everything except that last click has been exercised against the live
 portal -- the click itself has not, because doing so files a real claim.
 
+Business trips (`trip add`) are claimed on a form of their own, one trip per
+declaration, whose only button *Aanmaken* files the claim with no draft. So
+`build` enters and checks each trip without clicking, and `submit` clicks
+*Aanmaken* after the approval, under the same gates. Trips are off unless
+`TRIPS_ENABLED=true`; see `docs/architecture.md` for what the code assumes about
+that form.
+
 Layout:
 
 - `src/afas_declaraties/` - the package. Entrypoint module `afas_declaraties.cli`,
   invoked as `python -m afas_declaraties.cli <command>`.
-  Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`.
+  Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`, `trip`.
 - `scripts/` - developer reconnaissance tooling. Not shipped, not scheduled.
 - `tests/` - pytest. The two suites that exist run with no browser, no network
   and no database.
@@ -138,6 +145,7 @@ python -m pytest                       # unit tests, no browser/network/db
 ruff check . && ruff format --check .
 python -m afas_declaraties.cli classify --window 9
 python -m afas_declaraties.cli override 2026-08-31 office --actor <PLACEHOLDER>
+python -m afas_declaraties.cli trip add 2026-08-31 42.5 --purpose <PLACEHOLDER> --from <PLACEHOLDER> --to <PLACEHOLDER>
 python scripts/bootstrap_session.py --manual             # seed browser-profile/
 python scripts/explore_insite.py / --out artifacts/home.json
 helm lint charts/afas-declaraties
