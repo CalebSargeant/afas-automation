@@ -20,6 +20,7 @@ import logging
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
+from decimal import Decimal
 
 import psycopg
 from psycopg.rows import dict_row
@@ -113,6 +114,32 @@ CREATE TABLE IF NOT EXISTS fetched_document (
     fetched_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (kind, year)
 );
+
+-- Business trips, claimed by the kilometre. Not keyed by date: a trip is the
+-- kilometres on top of whatever the day claims, never a second commute, and
+-- several can share a date. Each one is a declaration of its own in AFAS.
+CREATE TABLE IF NOT EXISTS trip (
+    id             bigserial PRIMARY KEY,
+    day            date          NOT NULL,
+    km             numeric(8,2)  NOT NULL,
+    transport      text          NOT NULL,
+    origin         text          NOT NULL,
+    destination    text          NOT NULL,
+    purpose        text          NOT NULL,
+    state          text          NOT NULL DEFAULT 'confirmed',
+    period_year    integer       NOT NULL,
+    period_no      integer       NOT NULL,
+    -- The card, and so the approval, it went out on.
+    submission_id  bigint,
+    recorded_by    text,
+    created_at     timestamptz   NOT NULL DEFAULT now(),
+    updated_at     timestamptz   NOT NULL DEFAULT now(),
+    CONSTRAINT trip_km_positive CHECK (km > 0),
+    CONSTRAINT trip_state_valid
+        CHECK (state IN ('confirmed', 'needs_input', 'excluded', 'submitted'))
+);
+
+CREATE INDEX IF NOT EXISTS trip_period_idx ON trip (period_year, period_no);
 """
 
 #: Namespaced advisory-lock id. Browser jobs must not overlap: two concurrent
@@ -302,15 +329,134 @@ def unresolved_days(conn: psycopg.Connection, year: int, period: int) -> list[di
         return cur.fetchall()
 
 
-def lines_digest(days: Sequence[date], claim_type: ClaimType) -> str:
+def lines_digest(lines: Sequence[date | str], claim_type: ClaimType) -> str:
     """Stable fingerprint of exactly what would be filed.
 
     A Slack approval is bound to this. If the set of days changes after the
     user approves, the digest moves and the approval is void -- so an approval
-    can never be replayed against different content.
+    can never be replayed against different content. A day is its ISO date,
+    which sorts the same as the date does, so a day's digest never changed.
     """
-    payload = claim_type.value + "|" + ",".join(d.isoformat() for d in sorted(days))
+    payload = claim_type.value + "|" + ",".join(sorted(str(line) for line in lines))
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def trips_digest(trips: Sequence[dict]) -> str:
+    """The digest of every value a trip is filed with, so a changed trip voids its approval."""
+    return lines_digest(
+        [
+            json.dumps(
+                [
+                    t["day"].isoformat(),
+                    t["id"],
+                    str(t["km"]),
+                    t["transport"],
+                    t["origin"],
+                    t["destination"],
+                    t["purpose"],
+                ]
+            )
+            for t in trips
+        ],
+        ClaimType.TRIP,
+    )
+
+
+def add_trip(
+    conn: psycopg.Connection,
+    day: date,
+    km: Decimal,
+    *,
+    transport: str,
+    origin: str,
+    destination: str,
+    purpose: str,
+    actor: str,
+) -> int:
+    """Record a trip. A future date is fine: it is only claimed once it has passed."""
+    year, period = period_for(day)
+    with conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO trip (day, km, transport, origin, destination, purpose,
+                                 period_year, period_no, recorded_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (day, km, transport, origin, destination, purpose, year, period, actor),
+        )
+        trip_id = cur.fetchone()["id"]
+    conn.commit()
+    return trip_id
+
+
+def remove_trip(conn: psycopg.Connection, trip_id: int) -> bool:
+    """Take a trip off the claim. False if there is no such trip or AFAS holds it."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE trip SET state='excluded', updated_at=now()
+               WHERE id = %s AND state <> 'submitted' RETURNING id""",
+            (trip_id,),
+        )
+        ok = cur.fetchone() is not None
+    conn.commit()
+    return ok
+
+
+def trips_between(conn: psycopg.Connection, start: date, end: date) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT * FROM trip WHERE day >= %s AND day <= %s ORDER BY day, id", (start, end)
+        )
+        return cur.fetchall()
+
+
+def claimable_trips(conn: psycopg.Connection, year: int, period: int) -> list[dict]:
+    """Trips on the claim for a period: recorded, not yet filed, and in the past."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT * FROM trip
+               WHERE period_year = %s AND period_no = %s
+                 AND state = 'confirmed' AND day < current_date
+               ORDER BY day, id""",
+            (year, period),
+        )
+        return cur.fetchall()
+
+
+def open_trip_periods(conn: psycopg.Connection, year: int, period: int) -> list[tuple[int, int]]:
+    """Periods up to the given one that still hold a trip to claim."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT DISTINCT period_year, period_no FROM trip
+               WHERE (period_year, period_no) <= (%s, %s)
+                 AND state = 'confirmed' AND day < current_date
+               ORDER BY period_year, period_no""",
+            (year, period),
+        )
+        return [(r["period_year"], r["period_no"]) for r in cur.fetchall()]
+
+
+def mark_trips_state(conn: psycopg.Connection, ids: Sequence[int], state: DayState) -> None:
+    """Advance a set of trips, without disturbing anything already submitted."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE trip SET state=%s, updated_at=now()
+               WHERE id = ANY(%s) AND state <> 'submitted'""",
+            (state.value, list(ids)),
+        )
+    conn.commit()
+
+
+def attach_trips(conn: psycopg.Connection, ids: Sequence[int], year: int, period: int) -> None:
+    """Note the declaration round, and so the approval, these trips went out on."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE trip SET submission_id = s.id, updated_at = now()
+               FROM (SELECT id FROM submission
+                     WHERE period_year = %s AND period_no = %s AND claim_type = 'trip'
+                     ORDER BY round_no DESC LIMIT 1) s
+               WHERE trip.id = ANY(%s)""",
+            (year, period, list(ids)),
+        )
+    conn.commit()
 
 
 def claim_slack_interaction(
@@ -437,8 +583,12 @@ def approve_submission(
     `drafted` is left out on purpose. It means a dry run rehearsed the form, and a
     click on that card must not count once `DRY_RUN` is flipped.
     """
-    current = claimable_days(conn, year, period, claim_type)
-    live_digest = lines_digest([r["day"] for r in current], claim_type)
+    if claim_type is ClaimType.TRIP:
+        current = claimable_trips(conn, year, period)
+        live_digest, noun = trips_digest(current), "trip"
+    else:
+        current = claimable_days(conn, year, period, claim_type)
+        live_digest, noun = lines_digest([r["day"] for r in current], claim_type), "day"
     if live_digest != digest:
         return False, (
             f"the claim changed since this card was posted "
@@ -458,7 +608,7 @@ def approve_submission(
     conn.commit()
     if not ok:
         return False, "this period is not awaiting approval (a dry run, already sent, or in flight)"
-    return True, f"approved {len(current)} day(s)"
+    return True, f"approved {len(current)} {noun}(s)"
 
 
 def reject_submission(
@@ -538,10 +688,14 @@ def submitted_days(conn: psycopg.Connection) -> list[date]:
     ``_whole_list()`` will stall with ``PortalChanged`` on every run until an
     operator reconciles the ledger.  That is a recoverable, non-data-loss failure
     and fits "claim less, never more".  If it happens, scope this query to the same
-    window AFAS uses so the two sides cannot drift.
+    window AFAS uses so the two sides cannot drift.  A filed trip's date counts too.
     """
     with conn.cursor() as cur:
-        cur.execute("SELECT day FROM claim_day WHERE state = 'submitted' ORDER BY day")
+        cur.execute(
+            """SELECT day FROM claim_day WHERE state = 'submitted'
+               UNION SELECT day FROM trip WHERE state = 'submitted'
+               ORDER BY day"""
+        )
         return [row["day"] for row in cur.fetchall()]
 
 

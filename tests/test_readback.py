@@ -9,7 +9,14 @@ import pytest
 from afas_declaraties.config import ConfigError
 from afas_declaraties.insite import PortalChanged
 from afas_declaraties.models import ClaimType
-from afas_declaraties.readback import FiledLine, complete, parse_lines, position, read_lines
+from afas_declaraties.readback import (
+    FiledLine,
+    complete,
+    parse_lines,
+    position,
+    read_lines,
+    trip_position,
+)
 
 HEADER = "\n\t\n".join(
     [
@@ -27,9 +34,9 @@ HEADER = "\n\t\n".join(
 )
 
 
-def row(weekday, booked, status, soort, amount="1,00"):
+def row(weekday, booked, status, soort, amount="1,00", dated="\xa0"):
     return "\n\t\n".join(
-        [weekday, booked, "\xa0", status, soort, "Omschrijving", amount, "\xa0", "", "\xa0"]
+        [weekday, booked, dated, status, soort, "Omschrijving", amount, "\xa0", "", "\xa0"]
     )
 
 
@@ -46,7 +53,7 @@ def test_lines_are_read_with_status_and_claim_type():
     assert parse_lines(text) == [
         FiledLine(date(2026, 6, 2), "Medewerker", ClaimType.HOME),
         FiledLine(date(2026, 7, 13), "Akkoord", ClaimType.COMMUTE),
-        FiledLine(date(2026, 7, 15), "Akkoord", None),
+        FiledLine(date(2026, 7, 15), "Akkoord", ClaimType.TRIP, "1,00"),
     ]
 
 
@@ -301,3 +308,73 @@ def test_a_read_without_a_day_known_to_be_filed_came_back_short():
     assert complete(lines, [date(2026, 7, 13)]) == lines
     with pytest.raises(PortalChanged, match="came back short: 1 day"):
         complete(lines, [date(2026, 7, 13), date(2026, 7, 20)])
+
+
+# --- business trips ----------------------------------------------------------
+
+TRIP_DAY = date(2026, 9, 3)
+KM = "Zakelijke kilometers"
+
+
+def trip(day=TRIP_DAY, amount="42,50", status="Leidinggevende"):
+    return FiledLine(day, status, ClaimType.TRIP, amount)
+
+
+def test_a_trip_line_carries_its_own_date_and_kilometres():
+    """Its form fills Datum, so that is the trip's day, whatever day it was booked."""
+    text = grid(
+        row("donderdag", "10-09-2026", "Leidinggevende", KM, "42,50", dated="03-09-2026"),
+        row("vrijdag", "04-09-2026", "Akkoord", KM, "8,00"),
+    )
+    assert parse_lines(text) == [
+        trip(),
+        FiledLine(date(2026, 9, 4), "Akkoord", ClaimType.TRIP, "8,00"),
+    ]
+
+
+def test_without_an_aantal_column_a_trip_is_unmatched_and_days_still_read():
+    header = "Dag\n\t\nDatum boeking\n\t\nDatum\n\t\nStatus\n\t\nSoort declaratie"
+    text = "\n".join(
+        [
+            header,
+            "\n\t\n".join(["maandag", "07-09-2026", "\xa0", "Akkoord", "Woon-werk"]),
+            "\n\t\n".join(["donderdag", "03-09-2026", "\xa0", "Akkoord", KM]),
+        ]
+    )
+    lines = parse_lines(text)
+    assert lines[0] == FiledLine(date(2026, 9, 7), "Akkoord", ClaimType.COMMUTE)
+    assert trip_position(lines, [(TRIP_DAY, "42.50")]).conflict == [TRIP_DAY]
+
+
+def test_a_trip_is_never_a_second_claim_on_its_day():
+    """The kilometres on top of an office day: the commute stays filed, not in conflict."""
+    lines = [FiledLine(TRIP_DAY, "Akkoord", ClaimType.COMMUTE), trip()]
+    assert position(lines, ClaimType.COMMUTE, [TRIP_DAY]).filed == [TRIP_DAY]
+    assert position(lines, ClaimType.HOME, [TRIP_DAY]).conflict == [TRIP_DAY]
+    assert trip_position(lines, [(TRIP_DAY, "42.5")]).filed == [TRIP_DAY]
+
+
+@pytest.mark.parametrize(
+    "held, wanted, bucket",
+    [
+        ([], ["42.50"], "absent"),
+        (["42,50"], ["42.5"], "filed"),
+        (["42,50", "8,00"], ["8", "42.50"], "filed"),
+        (["42,50"], ["40.00"], "conflict"),
+        (["42,50"], ["42.50", "8.00"], "conflict"),
+        (["42,50", "42,50"], ["42.50"], "conflict"),
+        (["n.v.t."], ["42.50"], "conflict"),
+    ],
+)
+def test_trips_on_one_day_stand_by_their_kilometres(held, wanted, bucket):
+    """AFAS shows a trip's date and Aantal, not which trip it was: a mismatch asks a human."""
+    lines = [trip(amount=amount) for amount in held]
+    pos = trip_position(lines, [(TRIP_DAY, km) for km in wanted])
+    assert getattr(pos, bucket) == [TRIP_DAY] * len(wanted)
+
+
+@pytest.mark.parametrize("status", ["Medewerker", "Afgewezen"])
+def test_a_trip_not_with_the_manager_is_not_filed(status):
+    """The form has no draft, so a trip in any other state is something to look at."""
+    pos = trip_position([trip(status=status)], [(TRIP_DAY, "42.50")])
+    assert pos.conflict == [TRIP_DAY]

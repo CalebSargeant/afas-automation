@@ -12,6 +12,7 @@ import signal
 import sys
 from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from . import calendar_mcp, documents, store
@@ -22,17 +23,19 @@ from .config import Config, ConfigError
 from .entra import sign_in
 from .insite import (
     ClaimLine,
+    TripLine,
     add_row,
     confirm_row,
     create_draft,
     fill_row,
+    fill_trip,
     open_task_for,
     submit_declaration,
 )
-from .models import ClaimType, DayState, Verdict
-from .readback import FiledLine, complete, position, read_lines
+from .models import DAY_CLAIMS, TRANSPORT, ClaimType, DayState, Verdict
+from .readback import FiledLine, complete, position, read_lines, trip_position
 from .session import credentials, open_session
-from .slack_blocks import approval_card, weekly_digest
+from .slack_blocks import approval_card, trip_card, weekly_digest
 
 logger = logging.getLogger("afas")
 
@@ -255,14 +258,16 @@ def cmd_digest(cfg: Config, args) -> int:
         date.fromisoformat(args.week) if args.week else date.today() - timedelta(days=7)
     )
     with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
         rows = store.days_between(conn, start, start + timedelta(days=6))
+        trips = store.trips_between(conn, start, start + timedelta(days=6))
     if not rows:
         alert(cfg, f"no days recorded for the week of {start:%d-%m-%Y}.")
         return 0
     _slack(cfg).chat_postMessage(
         channel=cfg.slack_channel,
         text=f"Weekly review {start:%d-%m-%Y}",
-        blocks=weekly_digest(rows, week_start=start),
+        blocks=weekly_digest(rows, week_start=start, trips=trips),
     )
     logger.info("digest: posted for week of %s (%d days)", start, len(rows))
     return 0
@@ -320,12 +325,25 @@ def _post_card(
     )
 
 
+def _pending(cfg: Config, existing: dict | None, digest: str) -> bool:
+    """Whether a declaration with these lines still needs the browser."""
+    if not existing:
+        return True
+    state = existing["state"]
+    if state in _UNSETTLED_STATES:
+        return False
+    # `drafted` is a dry run's rehearsal. A live run still has to do it for real.
+    waiting = state in _WAITING_STATES or (state == "drafted" and cfg.dry_run)
+    return not (waiting and existing["lines_digest"] == digest)
+
+
 def _plan_build(cfg: Config, conn, periods: list[tuple[int, int]]) -> list[tuple]:
     """What needs a browser today. Runs daily, so nearly every answer is nothing."""
     work = []
     for year, period in periods:
         planned = {
-            ct: [r["day"] for r in store.claimable_days(conn, year, period, ct)] for ct in ClaimType
+            ct: [r["day"] for r in store.claimable_days(conn, year, period, ct)]
+            for ct in DAY_CLAIMS
         }
         if not any(planned.values()):
             unresolved = [r["day"] for r in store.unresolved_days(conn, year, period)]
@@ -340,19 +358,25 @@ def _plan_build(cfg: Config, conn, periods: list[tuple[int, int]]) -> list[tuple
             continue
 
         for claim_type, days in planned.items():
-            if not days:
-                continue
-            existing = store.get_submission(conn, year, period, claim_type)
-            if existing:
-                state = existing["state"]
-                if state in _UNSETTLED_STATES:
-                    continue
-                same = existing["lines_digest"] == store.lines_digest(days, claim_type)
-                # `drafted` is a dry run's rehearsal. A live run still has to do it for real.
-                if same and (state in _WAITING_STATES or (state == "drafted" and cfg.dry_run)):
-                    continue
             # Past a `submitted` round, days still claimable came after it went in: a top-up.
-            work.append((year, period, claim_type, days))
+            if days and _pending(
+                cfg,
+                store.get_submission(conn, year, period, claim_type),
+                store.lines_digest(days, claim_type),
+            ):
+                work.append((year, period, claim_type, days))
+    return work
+
+
+def _plan_trips(cfg: Config, conn, periods: list[tuple[int, int]]) -> list[tuple]:
+    """Months with trips to put on a card. Recorded by hand, so nothing waits on classify."""
+    work = []
+    for year, period in periods:
+        trips = store.claimable_trips(conn, year, period)
+        if trips and _pending(
+            cfg, store.get_submission(conn, year, period, ClaimType.TRIP), store.trips_digest(trips)
+        ):
+            work.append((year, period, trips))
     return work
 
 
@@ -502,6 +526,97 @@ def _build_one(cfg: Config, conn, page, year, period, claim_type, days) -> bool:
     return not pos.conflict
 
 
+def _dutch_km(km) -> str:
+    return f"{km:.2f}".replace(".", ",")
+
+
+def _trip_line(trip: dict) -> TripLine:
+    return TripLine(
+        day=trip["day"],
+        quantity=_dutch_km(trip["km"]),
+        transport=trip["transport"],
+        origin=trip["origin"],
+        destination=trip["destination"],
+        purpose=trip["purpose"],
+    )
+
+
+def _trip_url(cfg: Config) -> str:
+    return f"https://{cfg.insite_host}{cfg.trip_page}"
+
+
+def _post_trip_card(
+    cfg: Config,
+    conn,
+    year: int,
+    period: int,
+    trips: list[dict],
+    *,
+    routes: dict[int, str] | None = None,
+    already: list[date] | None = None,
+) -> None:
+    if not cfg.slack_channel:
+        return
+    top_up = store.open_round(conn, year, period, ClaimType.TRIP) > 1
+    _slack(cfg).chat_postMessage(
+        channel=cfg.slack_channel,
+        text=f"Claim trip {period:02d}/{year}" + (" (top-up)" if top_up else "") + " ready",
+        blocks=trip_card(
+            year=year,
+            period=period,
+            trips=trips,
+            digest=store.trips_digest(trips),
+            dry_run=cfg.dry_run,
+            routes=routes,
+            already=already,
+            top_up=top_up,
+        ),
+    )
+
+
+def _build_trips(cfg: Config, conn, page, year: int, period: int, trips: list[dict]) -> bool:
+    """A month's trips to a card. True unless a human has to step in.
+
+    Each trip is entered on the real form and checked, and never sent: on that
+    form Aanmaken files the claim with no draft first, so it waits for the approval.
+    """
+    label = f"trip {period:02d}/{year}"
+    pos = trip_position(_whole_list(cfg, conn, page), [(t["day"], t["km"]) for t in trips])
+
+    def on(days: list[date]) -> list[dict]:
+        wanted = set(days)
+        return [t for t in trips if t["day"] in wanted]
+
+    # AFAS outranks the ledger: a trip filed by hand is not offered again.
+    if pos.filed:
+        store.mark_trips_state(conn, [t["id"] for t in on(pos.filed)], DayState.SUBMITTED)
+    if pos.conflict:
+        store.mark_trips_state(conn, [t["id"] for t in on(pos.conflict)], DayState.NEEDS_INPUT)
+        alert(
+            cfg,
+            f"{label}: AFAS holds other trip lines on {_dates(sorted(set(pos.conflict)))}. "
+            "Left out: check AFAS, then `trip remove` the trip and add it again if it is "
+            "still to be claimed.",
+        )
+
+    todo = on(pos.absent)
+    if not todo:
+        if pos.filed and not pos.conflict:
+            store.set_submission_state(conn, year, period, ClaimType.TRIP, "submitted")
+        logger.info("build: %s has nothing left to file", label)
+        return not pos.conflict
+
+    routes = {t["id"]: fill_trip(page, _trip_url(cfg), _trip_line(t)) for t in todo}
+    _post_trip_card(cfg, conn, year, period, todo, routes=routes, already=pos.filed)
+    state = "drafted" if cfg.dry_run else "awaiting_approval"
+    store.upsert_submission(
+        conn, year, period, ClaimType.TRIP, store.trips_digest(todo), len(todo), state
+    )
+    store.attach_trips(conn, [t["id"] for t in todo], year, period)
+    logger.info("build: %s -> %d trip(s), state=%s", label, len(todo), state)
+    return not pos.conflict
+
+
 def cmd_build(cfg: Config, args) -> int:
     """Get each due period to a card in Slack, stopping at the reversible draft.
 
@@ -511,15 +626,23 @@ def cmd_build(cfg: Config, args) -> int:
 
     Aanmaken creates a task in the employee's own list; it is not the
     submission. The irreversible step happens only after a Slack approval.
+    Trips stop at the card: their form has no draft.
     """
+    if cfg.trips_enabled and not cfg.trip_page:
+        # Trips are on and their form is not named. Nothing about it is guessed.
+        problem = "TRIPS_ENABLED is true and TRIP_PAGE_PATH is not set"
+        logger.error("build: %s", problem)
+        alert(cfg, f"`build` refused to run: {problem}. Nothing was built.")
+        return 2
     with store.connect(cfg.database_url) as conn:
         store.ensure_schema(conn)
         if args.period:
             target = date.fromisoformat(args.period + "-01")
-            periods = [(target.year, target.month)]
+            periods = trip_periods = [(target.year, target.month)]
         else:
             due = _latest_due(date.today())
             periods = store.open_periods(conn, *due)
+            trip_periods = store.open_trip_periods(conn, *due) if cfg.trips_enabled else []
             if not store.days_in_period(conn, *due):
                 _alert_once(
                     cfg,
@@ -530,7 +653,8 @@ def cmd_build(cfg: Config, args) -> int:
                 )
 
         work = _plan_build(cfg, conn, periods)
-        if not work:
+        trip_work = _plan_trips(cfg, conn, trip_periods) if cfg.trips_enabled else []
+        if not work and not trip_work:
             logger.info("build: nothing to do")
             return 0
 
@@ -552,6 +676,13 @@ def cmd_build(cfg: Config, args) -> int:
                         f"`build` {claim_type.value} {period:02d}/{year} failed: {_failure(exc)}",
                     )
                     ok = False
+            for year, period, trips in trip_work:
+                try:
+                    ok = _build_trips(cfg, conn, page, year, period, trips) and ok
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("build: trip %02d/%d", period, year)
+                    alert(cfg, f"`build` trip {period:02d}/{year} failed: {_failure(exc)}")
+                    ok = False
     return 0 if ok else 1
 
 
@@ -564,6 +695,87 @@ def cmd_override(cfg: Config, args) -> int:
             conn, date.fromisoformat(args.day), mapping[args.verdict], actor=args.actor
         )
     print(f"{args.day} -> {args.verdict}: {'applied' if ok else 'refused (already submitted)'}")
+    return 0 if ok else 1
+
+
+#: Longest text a trip carries. The purpose is the Toelichting, kept short.
+TRIP_TEXT_MAX = 100
+
+
+def _add_trip(cfg: Config, conn, args) -> int:
+    try:
+        day = date.fromisoformat(args.day)
+        km = Decimal(args.km.replace(",", "."))
+    except (ValueError, InvalidOperation):
+        print(
+            "trip: give the date as YYYY-MM-DD and the distance in km, e.g. 42.5", file=sys.stderr
+        )
+        return 2
+    transport = args.transport or cfg.trip_transport
+    texts = {"--purpose": args.purpose, "--from": args.origin, "--to": args.destination}
+    problems = []
+    if not (km.is_finite() and 0 < km < 1_000_000 and km.as_tuple().exponent >= -2):
+        problems.append("the distance must be more than 0 km, with at most two decimals")
+    if transport not in TRANSPORT:
+        codes = ", ".join(f"{code} {name}" for code, name in TRANSPORT.items())
+        problems.append(f"--transport or TRIP_TRANSPORT must be one of: {codes}")
+    problems += [
+        f"{flag} must be 1 to {TRIP_TEXT_MAX} characters"
+        for flag, text in texts.items()
+        if not 0 < len(text.strip()) <= TRIP_TEXT_MAX
+    ]
+    if problems:
+        print("trip: " + "; ".join(problems), file=sys.stderr)
+        return 2
+
+    trip_id = store.add_trip(
+        conn,
+        day,
+        km,
+        transport=transport,
+        origin=args.origin.strip(),
+        destination=args.destination.strip(),
+        purpose=args.purpose.strip(),
+        actor=args.actor,
+    )
+    print(f"trip {trip_id}: {day:%a %d-%m-%Y}, {_dutch_km(km)} km, recorded")
+    if any(r["claim_type"] == ClaimType.COMMUTE.value for r in store.days_between(conn, day, day)):
+        print("  that day claims a commute too: the trip is only the kilometres on top of it")
+    if day >= date.today():
+        print("  claimed once the date has passed")
+    return 0
+
+
+def _list_trips(conn, args) -> int:
+    first, last = date.min, date.max
+    if args.period:
+        try:
+            first = date.fromisoformat(args.period + "-01")
+        except ValueError:
+            print("trip: give the period as YYYY-MM", file=sys.stderr)
+            return 2
+        last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+    trips = store.trips_between(conn, first, last)
+    for t in trips:
+        print(
+            f"{t['id']:>5}  {t['day']:%a %d-%m-%Y}  {_dutch_km(t['km']):>9} km  {t['state']:<11}  "
+            f"{t['origin']} -> {t['destination']}: {t['purpose']}"
+        )
+    if not trips:
+        print("no trips recorded")
+    return 0
+
+
+def cmd_trip(cfg: Config, args) -> int:
+    """Record, list or remove business trips. Recording claims nothing by itself."""
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        if args.trip_command == "add":
+            return _add_trip(cfg, conn, args)
+        if args.trip_command == "list":
+            return _list_trips(conn, args)
+        ok = store.remove_trip(conn, args.id)
+    print(f"trip {args.id}: {'removed' if ok else 'refused (no such trip, or AFAS holds it)'}")
     return 0 if ok else 1
 
 
@@ -632,8 +844,12 @@ def _still_as_approved(cfg: Config, conn, row: dict) -> bool:
     """An approval is for exact content. Checked before anything signs in."""
     year, period = row["period_year"], row["period_no"]
     claim_type = ClaimType(row["claim_type"])
-    days = [r["day"] for r in store.claimable_days(conn, year, period, claim_type)]
-    if store.lines_digest(days, claim_type) == row["lines_digest"]:
+    if claim_type is ClaimType.TRIP:
+        digest = store.trips_digest(store.claimable_trips(conn, year, period))
+    else:
+        days = [r["day"] for r in store.claimable_days(conn, year, period, claim_type)]
+        digest = store.lines_digest(days, claim_type)
+    if digest == row["lines_digest"]:
         return True
     store.set_submission_state(
         conn,
@@ -645,7 +861,8 @@ def _still_as_approved(cfg: Config, conn, row: dict) -> bool:
     )
     alert(
         cfg,
-        f"{claim_type.value} {period:02d}/{year}: refused, the days changed after the approval.",
+        f"{claim_type.value} {period:02d}/{year}: refused, the "
+        f"{'trips' if claim_type is ClaimType.TRIP else 'days'} changed after the approval.",
     )
     return False
 
@@ -715,6 +932,105 @@ def _file(cfg: Config, conn, page, row: dict) -> bool:
     return True
 
 
+def _record_trips_filed(cfg: Config, conn, year: int, period: int, trips: list[dict]) -> None:
+    store.set_submission_state(conn, year, period, ClaimType.TRIP, "submitted")
+    store.mark_trips_state(conn, [t["id"] for t in trips], DayState.SUBMITTED)
+    logger.info("submit: trip %02d/%d filed (%d trips)", period, year, len(trips))
+    notify(
+        cfg,
+        f":white_check_mark: AFAS confirms trip {period:02d}/{year}: {len(trips)} trip(s), "
+        f"{_dutch_km(sum(t['km'] for t in trips))} km, are with the manager: "
+        f"{_dates(t['day'] for t in trips)}.",
+    )
+
+
+def _file_trips(cfg: Config, conn, page, row: dict) -> bool:
+    """File each approved trip. Success means AFAS shows them, not that a click worked.
+
+    On this form Aanmaken is the irreversible click: there is no draft to check
+    first, so the trips are checked against the approval once more, by the exact
+    list that is about to be sent.
+    """
+    year, period = row["period_year"], row["period_no"]
+    label = f"trip {period:02d}/{year}"
+    trips = store.claimable_trips(conn, year, period)
+    if store.trips_digest(trips) != row["lines_digest"]:
+        store.set_submission_state(
+            conn, year, period, ClaimType.TRIP, "awaiting_approval", error="trips changed"
+        )
+        alert(cfg, f"{label}: refused, the trips changed after the approval. Nothing was sent.")
+        return False
+
+    days = sorted(t["day"] for t in trips)
+    pairs = [(t["day"], t["km"]) for t in trips]
+    pos = trip_position(_whole_list(cfg, conn, page), pairs)
+    if pos.filed == days:
+        _record_trips_filed(cfg, conn, year, period, trips)
+        return True
+    if pos.absent != days:
+        # Part of this is in AFAS already, so sending the rest could claim a trip twice.
+        problem = (
+            f"{label}: AFAS already holds trip lines on these dates. With the manager: "
+            f"{_dates(pos.filed)}, other: {_dates(pos.conflict)}. Nothing was sent, and "
+            "the next build posts a new card."
+        )
+        store.set_submission_state(conn, year, period, ClaimType.TRIP, "failed", error=problem)
+        alert(cfg, problem)
+        return False
+
+    # Written BEFORE the first click. If the process dies midway the next run has
+    # to find out from AFAS what went in, and never just sends again.
+    store.set_submission_state(conn, year, period, ClaimType.TRIP, "in_flight")
+    try:
+        for trip in trips:
+            fill_trip(page, _trip_url(cfg), _trip_line(trip), dry_run=cfg.dry_run)
+        after = trip_position(read_lines(page, cfg.insite_host, cfg.claims_page), pairs)
+    except Exception as exc:  # noqa: BLE001
+        store.set_submission_state(
+            conn, year, period, ClaimType.TRIP, "needs_reconciliation", error=str(exc)[:400]
+        )
+        alert(cfg, f"{label}: submit interrupted, check AFAS: {str(exc)[:300]}")
+        return False
+
+    if after.filed != days:
+        problem = (
+            f"{label}: sent, but AFAS does not confirm every trip. With the manager: "
+            f"{_dates(after.filed)}, missing: {_dates(after.absent)}, "
+            f"other: {_dates(after.conflict)}."
+        )
+        store.set_submission_state(
+            conn, year, period, ClaimType.TRIP, "needs_reconciliation", error=problem[:400]
+        )
+        alert(cfg, problem)
+        return False
+
+    _record_trips_filed(cfg, conn, year, period, trips)
+    return True
+
+
+def _settle_trips(cfg: Config, conn, page, row: dict) -> bool:
+    """Trips whose clicks may or may not have landed. Reads, never sends."""
+    year, period = row["period_year"], row["period_no"]
+    label = f"trip {period:02d}/{year}"
+    trips = store.claimable_trips(conn, year, period)
+    pos = trip_position(_whole_list(cfg, conn, page), [(t["day"], t["km"]) for t in trips])
+    filed = [t for t in trips if t["day"] in set(pos.filed)]
+    if trips and len(filed) == len(trips):
+        _record_trips_filed(cfg, conn, year, period, trips)
+        return True
+    if filed:
+        store.mark_trips_state(conn, [t["id"] for t in filed], DayState.SUBMITTED)
+    # The next build reads AFAS again and puts what is left on a new card.
+    problem = (
+        f"{label}: {len(filed)} of {len(trips)} trip(s) are with the manager "
+        f"({_dates(pos.filed) or 'none'}). Missing: {_dates(pos.absent) or 'none'}, other: "
+        f"{_dates(pos.conflict) or 'none'}. Check AFAS before approving the next card."
+    )
+    store.set_submission_state(conn, year, period, ClaimType.TRIP, "failed", error=problem[:400])
+    alert(cfg, problem)
+    return False
+
+
 def cmd_submit(cfg: Config, args) -> int:
     """File approved declarations with the manager. The irreversible step.
 
@@ -758,6 +1074,21 @@ def cmd_submit(cfg: Config, args) -> int:
                 )
             rows = []
 
+        def trip(row: dict) -> bool:
+            return row["claim_type"] == ClaimType.TRIP.value
+
+        held = [row for row in [*rows, *unsettled] if trip(row)]
+        if held and not (cfg.trips_enabled and cfg.trip_page):
+            _alert_once(
+                cfg,
+                conn,
+                "trips-held:" + ",".join(str(row["id"]) for row in held),
+                f"{len(held)} trip declaration(s) wait: trip claims are off or "
+                "TRIP_PAGE_PATH is not set. Nothing was sent.",
+            )
+            rows = [row for row in rows if not trip(row)]
+            unsettled = [row for row in unsettled if not trip(row)]
+
         ready = [row for row in rows if _still_as_approved(cfg, conn, row)]
         ok = len(ready) == len(rows)
         rows = ready
@@ -775,9 +1106,9 @@ def cmd_submit(cfg: Config, args) -> int:
             if page is None:
                 return 1
             for row in unsettled:
-                ok = _each(cfg, _settle, conn, page, row) and ok
+                ok = _each(cfg, _settle_trips if trip(row) else _settle, conn, page, row) and ok
             for row in rows:
-                ok = _each(cfg, _file, conn, page, row) and ok
+                ok = _each(cfg, _file_trips if trip(row) else _file, conn, page, row) and ok
     return 0 if ok else 1
 
 
@@ -898,6 +1229,26 @@ def main(argv: list[str] | None = None) -> int:
         help="post the document links InSite shows, and fetch nothing",
     )
     p.set_defaults(func=cmd_jaaropgaaf)
+
+    p = sub.add_parser("trip", help="record, list or remove business trips claimed by the km")
+    trip = p.add_subparsers(dest="trip_command", required=True)
+    t = trip.add_parser("add", help="record a trip; a future one is claimed once it has passed")
+    t.add_argument("day", help="ISO date, YYYY-MM-DD")
+    t.add_argument("km", help="business kilometres, on top of any commute that day, e.g. 42.5")
+    t.add_argument("--purpose", required=True, help="a short reason; it goes in the Toelichting")
+    t.add_argument("--from", dest="origin", required=True, help="a full address, or a town")
+    t.add_argument("--to", dest="destination", required=True, help="a full address, or a town")
+    t.add_argument(
+        "--transport",
+        help="AFAS transport code, default TRIP_TRANSPORT: "
+        + ", ".join(f"{code} {name}" for code, name in TRANSPORT.items()),
+    )
+    t.add_argument("--actor", default="cli")
+    t = trip.add_parser("list", help="list recorded trips and where each one stands")
+    t.add_argument("--period", help="YYYY-MM (default: every trip)")
+    t = trip.add_parser("remove", help="take a trip off the claim, unless AFAS holds it")
+    t.add_argument("id", type=int)
+    p.set_defaults(func=cmd_trip)
 
     p = sub.add_parser("override", help="record a human decision for one day")
     p.add_argument("day")

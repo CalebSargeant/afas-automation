@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .models import ClaimType
+from .models import TRANSPORT, ClaimType
 
 #: Separator for button values. Neither an ISO date, a period id nor a hex
 #: digest can contain it, so parsing is unambiguous and a malformed value is a
@@ -141,34 +141,141 @@ def approval_card(
             "type": "actions",
             "block_id": "period_decision",
             "elements": [
-                {
-                    "type": "button",
-                    "action_id": APPROVE,
-                    "style": "primary",
-                    "text": {"type": "plain_text", "text": "Approve and submit"},
-                    "value": value,
-                    "confirm": {
-                        "title": {"type": "plain_text", "text": "Submit for good?"},
-                        "text": {
-                            "type": "mrkdwn",
-                            "text": f"*{len(days)}* {label} days for period {period:02d}/{year}. "
-                            "This cannot be undone and goes to your manager.",
-                        },
-                        "confirm": {"type": "plain_text", "text": "Submit"},
-                        "deny": {"type": "plain_text", "text": "Cancel"},
-                    },
-                },
-                {
-                    "type": "button",
-                    "action_id": REJECT,
-                    "style": "danger",
-                    "text": {"type": "plain_text", "text": "Reject"},
-                    "value": value,
-                },
+                *_decide(
+                    value,
+                    f"*{len(days)}* {label} days for period {period:02d}/{year}. "
+                    "This cannot be undone and goes to your manager.",
+                ),
                 correct,
             ],
         }
     )
+    return blocks
+
+
+def _decide(value: str, consequence: str) -> list[dict]:
+    """Approve and Reject, for a card that files something for good."""
+    return [
+        {
+            "type": "button",
+            "action_id": APPROVE,
+            "style": "primary",
+            "text": {"type": "plain_text", "text": "Approve and submit"},
+            "value": value,
+            "confirm": {
+                "title": {"type": "plain_text", "text": "Submit for good?"},
+                "text": {"type": "mrkdwn", "text": consequence},
+                "confirm": {"type": "plain_text", "text": "Submit"},
+                "deny": {"type": "plain_text", "text": "Cancel"},
+            },
+        },
+        {
+            "type": "button",
+            "action_id": REJECT,
+            "style": "danger",
+            "text": {"type": "plain_text", "text": "Reject"},
+            "value": value,
+        },
+    ]
+
+
+def _escape(text: str) -> str:
+    """Typed text, so a ``<`` cannot turn into a mention or a link."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _km(value) -> str:
+    return f"{value:.2f}".replace(".", ",")
+
+
+def _trip(t: dict, route: str = "") -> str:
+    shown = f", AFAS route {route} km" if route else ""
+    return (
+        f"• {t['day'].strftime('%a %d-%m-%Y')} · *{_km(t['km'])} km* · "
+        f"{_escape(t['origin'])} → {_escape(t['destination'])} · {_escape(t['purpose'])} "
+        f"_({TRANSPORT.get(t['transport'], t['transport'])}{shown})_"
+    )
+
+
+def trip_card(
+    *,
+    year: int,
+    period: int,
+    trips: list[dict],
+    digest: str,
+    dry_run: bool,
+    routes: dict[int, str] | None = None,
+    already: list[date] | None = None,
+    top_up: bool = False,
+) -> list[dict]:
+    """The ask for a month's business trips. Every trip it would file is on it.
+
+    The form files a trip on its only button, with no draft behind it, so approving
+    this is what sends each trip to the manager.
+    """
+    routes = routes or {}
+    title = f"Trip claim — {period:02d}/{year}" + (" (top-up)" if top_up else "")
+    total = sum(t["km"] for t in trips)
+    blocks: list[dict] = [
+        {"type": "header", "text": {"type": "plain_text", "text": title}},
+        {
+            "type": "section",
+            "fields": [
+                {"type": "mrkdwn", "text": f"*Trips*\n{len(trips)}"},
+                {"type": "mrkdwn", "text": f"*Kilometres*\n{_km(total)}"},
+                {"type": "mrkdwn", "text": f"*Period*\n{period:02d}/{year}"},
+            ],
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": "\n".join(_trip(t, routes.get(t["id"], "")) for t in trips) or "_no trips_",
+            },
+        },
+    ]
+    if already:
+        names = ", ".join(d.strftime("%d-%m") for d in already)
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f":white_check_mark: *Already in AFAS* ({len(already)}): {names}\n"
+                    "_Not claimed again on this card._",
+                },
+            }
+        )
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"digest `{digest}` · "
+                    + (
+                        "DRY RUN — the form was filled and checked, nothing will be submitted"
+                        if dry_run
+                        else "Approving files each trip with your manager, with no draft first"
+                    ),
+                }
+            ],
+        }
+    )
+    if not dry_run:
+        consequence = (
+            f"*{len(trips)}* trip(s), {_km(total)} km, for period {period:02d}/{year}. "
+            "Each goes straight to your manager and cannot be undone."
+        )
+        blocks.append(
+            {
+                "type": "actions",
+                "block_id": "period_decision",
+                "elements": _decide(
+                    decision_value(year, period, ClaimType.TRIP, digest), consequence
+                ),
+            }
+        )
     return blocks
 
 
@@ -181,7 +288,9 @@ def decided_card(blocks: list[dict], outcome: str) -> list[dict]:
     return kept + [{"type": "section", "text": {"type": "mrkdwn", "text": outcome}}]
 
 
-def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
+def weekly_digest(
+    rows: list[dict], *, week_start: date, trips: list[dict] | None = None
+) -> list[dict]:
     """The weekly review. Unresolved days lead, because they need an answer."""
     needs = [r for r in rows if r["state"] == "needs_input"]
     settled = [r for r in rows if r["state"] != "needs_input"]
@@ -201,6 +310,12 @@ def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
         },
         {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines) or "_no days_"}},
     ]
+
+    if trips:
+        listed = "\n".join(f"{_trip(t)} — {t['state']}" for t in trips)
+        blocks.append(
+            {"type": "section", "text": {"type": "mrkdwn", "text": f":car: *Trips*\n{listed}"}}
+        )
 
     if needs:
         detail = "\n".join(

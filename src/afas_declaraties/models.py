@@ -12,15 +12,32 @@ from datetime import date
 
 
 class ClaimType(enum.StrEnum):
-    """What is being claimed for a day.
+    """What is being claimed.
 
-    These are mutually exclusive for a given date. Art. 31a lid 12 Wet LB 1964
-    bars claiming the commute exemption and the working-from-home exemption on
-    the same day, and the database enforces it as well as the code.
+    Commute and home are mutually exclusive for a given date. Art. 31a lid 12
+    Wet LB 1964 bars claiming the commute exemption and the working-from-home
+    exemption on the same day, and the database enforces it as well as the code.
+    A trip is business kilometres on top of whatever the day claims, never a
+    second commute, so it can share a date with either, and several can.
     """
 
     COMMUTE = "commute"
     HOME = "home"
+    TRIP = "trip"
+
+
+#: The claims a working day holds one of. Trips live in a table of their own.
+DAY_CLAIMS = (ClaimType.COMMUTE, ClaimType.HOME)
+
+#: The transport types the business-kilometre form reports, by AFAS code.
+TRANSPORT = {
+    "11": "petrol car",
+    "12": "diesel car",
+    "13": "(plug-in) hybrid",
+    "14": "electric car",
+    "15": "other fuel",
+    "21": "motorbike",
+}
 
 
 class DayState(enum.StrEnum):
