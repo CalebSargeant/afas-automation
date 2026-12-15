@@ -14,6 +14,7 @@ by the database rather than by remembering to check.
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import logging
@@ -140,6 +141,21 @@ CREATE TABLE IF NOT EXISTS trip (
 );
 
 CREATE INDEX IF NOT EXISTS trip_period_idx ON trip (period_year, period_no);
+
+-- A month someone asked to claim before it is over. Written by Slack or the
+-- CLI, taken by the ahead job, which plans and builds it. `started` is written
+-- before anything signs in and is never picked up again on its own.
+CREATE TABLE IF NOT EXISTS ahead_request (
+    period_year   integer     NOT NULL,
+    period_no     integer     NOT NULL,
+    state         text        NOT NULL,
+    requested_by  text,
+    requested_at  timestamptz NOT NULL DEFAULT now(),
+    note          text,
+    updated_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (period_year, period_no),
+    CONSTRAINT ahead_state_valid CHECK (state IN ('pending', 'started', 'done', 'failed'))
+);
 """
 
 #: Namespaced advisory-lock id. Browser jobs must not overlap: two concurrent
@@ -186,6 +202,10 @@ def period_for(day: date) -> tuple[int, int]:
     through every caller.
     """
     return day.year, day.month
+
+
+def period_end(year: int, period: int) -> date:
+    return date(year, period, calendar.monthrange(year, period)[1])
 
 
 def record_day(conn: psycopg.Connection, c: DayClassification) -> None:
@@ -706,6 +726,59 @@ def mark_days_state(conn: psycopg.Connection, days: Sequence[date], state: DaySt
             """UPDATE claim_day SET state=%s, updated_at=now()
                WHERE day = ANY(%s) AND state <> 'submitted'""",
             (state.value, list(days)),
+        )
+    conn.commit()
+
+
+def question_day(conn: psycopg.Connection, day: date) -> None:
+    """Out of the claim until a human answers: a day claimed ahead the calendar disagrees with.
+
+    A submitted day is left exactly as it is. AFAS has no undo, so that one is
+    for the employee and the manager to fix by hand.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE claim_day SET state='needs_input',
+                      reasons = reasons || ARRAY['ahead_mismatch'], updated_at=now()
+               WHERE day = %s AND state <> 'submitted'""",
+            (day,),
+        )
+    conn.commit()
+
+
+def request_ahead(conn: psycopg.Connection, year: int, period: int, actor: str) -> None:
+    """Ask for a month to be claimed ahead. Asking again re-runs it, whatever became of it."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO ahead_request (period_year, period_no, state, requested_by)
+               VALUES (%s, %s, 'pending', %s)
+               ON CONFLICT (period_year, period_no) DO UPDATE SET
+                   state = 'pending', requested_by = EXCLUDED.requested_by,
+                   requested_at = now(), note = NULL, updated_at = now()""",
+            (year, period, actor),
+        )
+    conn.commit()
+
+
+def pending_ahead(conn: psycopg.Connection) -> list[tuple[int, int]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT period_year, period_no FROM ahead_request WHERE state = 'pending'
+               ORDER BY period_year, period_no"""
+        )
+        return [(r["period_year"], r["period_no"]) for r in cur.fetchall()]
+
+
+def set_ahead_state(
+    conn: psycopg.Connection, year: int, period: int, state: str, *, note: str | None = None
+) -> None:
+    """Move a request on. Once it is past pending, only the run that took it moves it."""
+    taken = "pending" if state == "started" else "started"
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE ahead_request SET state=%s, note=%s, updated_at=now()
+               WHERE period_year=%s AND period_no=%s AND state=%s""",
+            (state, note, year, period, taken),
         )
     conn.commit()
 

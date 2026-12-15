@@ -25,6 +25,7 @@ from .config import Config
 from .models import ClaimType, parse_trip
 from .slack_blocks import (
     ADD_TRIP,
+    AHEAD,
     APPROVE,
     CORRECT,
     MODAL_CALLBACK,
@@ -33,6 +34,7 @@ from .slack_blocks import (
     TRIP_CALLBACK,
     corrections_modal,
     decided_card,
+    parse_ahead_value,
     parse_decision_value,
     read_trip_modal,
     trip_modal,
@@ -199,6 +201,37 @@ def build_app(cfg: Config) -> App:
         client.views_open(
             trigger_id=body["trigger_id"], view=corrections_modal(rows, private_metadata=meta)
         )
+
+    @app.action(AHEAD)
+    def handle_ahead(ack, body, client):
+        """Ask for the rest of a month to be claimed now. The ahead job does the work."""
+        ack()
+        _touch_heartbeat()
+        user, channel = body["user"]["id"], body["channel"]["id"]
+        if not authorised(user):
+            client.chat_postEphemeral(
+                channel=channel, user=user, text="You are not on the approver list."
+            )
+            return
+        if not once(body, "ahead", user):
+            return
+        try:
+            year, period = parse_ahead_value(body["actions"][0]["value"])
+        except ValueError:
+            logger.error("slackd: malformed month value %r", body["actions"][0]["value"])
+            return
+        month = f"{period:02d}/{year}"
+        if store.period_end(year, period) < date.today():
+            text = f"{month} is over, so it is claimed the usual way. Nothing was asked for."
+        else:
+            with store.connect(cfg.database_url) as conn:
+                store.request_ahead(conn, year, period, user)
+            text = (
+                f":crystal_ball: <@{user}> asked to claim the rest of {month} ahead. It is "
+                "planned from the weekly pattern within about ten minutes, and the card "
+                "to approve follows."
+            )
+        client.chat_postMessage(channel=channel, thread_ts=body["message"]["ts"], text=text)
 
     @app.view(MODAL_CALLBACK)
     def handle_corrections(ack, body, view, client):

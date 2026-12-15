@@ -20,7 +20,7 @@
 | Slack blocks | `src/afas_declaraties/slack_blocks.py` | `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. |
 | Slack daemon | `src/afas_declaraties/slackd.py` | Socket Mode app and the `/tmp/healthy` heartbeat. |
 | Jaaropgaaf | `src/afas_declaraties/documents.py` | Picks the year's jaaropgaaf link, fetches it over the signed-in context and posts it to the tax pack. `pick()` is pure. |
-| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`. |
+| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`, `ahead`. |
 | Recon tooling | `scripts/` | `bootstrap_session.py`, `explore_insite.py`. Dev only. |
 | Chart | `charts/afas-declaraties/` | In-repo Helm chart, released with the image. |
 
@@ -220,6 +220,32 @@ The flow:
 Trips are off unless `TRIPS_ENABLED=true`, and `DRY_RUN` still applies. With
 trips on and no `TRIP_PAGE_PATH`, `build` refuses to run at all, and `submit`
 holds trip declarations with one alert.
+
+### Claim ahead
+
+A month can be due before it ends. Asking for it (the digest's *Claim the rest of
+\<month\> now*, or `cli ahead`) writes one row to `ahead_request`; `slackd` does no
+more than that. The `ahead` job looks every ten minutes, takes the request before
+anything signs in, and then:
+
+1. Reads the calendar from today to the end of the month, like `classify` does.
+2. Plans each working day not yet in the ledger from `BOOKING_WEEKDAYS`: office on
+   those weekdays, home on the rest. A weekend, an excluded date, leave in the
+   calendar or a calendar it could not read leaves the day for `classify`.
+   `plan_ahead()` is the rule and has no I/O.
+3. Records each planned day with the reason `planned_ahead`, then runs `build`
+   for that month. Its card is headed *(claimed ahead)* and lists those days.
+
+A request that failed stays `failed` and is not taken again until someone asks
+again, because a run that signs in is never retried on its own.
+
+`classify` treats a `planned_ahead` day it has not been told about by a human as
+fixed: it compares the calendar with the plan instead of recording over it. A
+mismatch (`ahead_mismatch()`: no booking on an office day, a booking on a home
+day, leave on either) is said once in Slack. A day not yet submitted also goes to
+`needs_input` with the reason `ahead_mismatch`, which voids any approval for it.
+A submitted day is left exactly as it is, and the message says to correct it with
+the manager.
 
 ### Alerts
 

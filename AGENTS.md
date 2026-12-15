@@ -37,7 +37,7 @@ Layout:
 
 - `src/afas_declaraties/` - the package. Entrypoint module `afas_declaraties.cli`,
   invoked as `python -m afas_declaraties.cli <command>`.
-  Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`, `trip`.
+  Commands: `classify`, `digest`, `build`, `submit`, `slackd`, `override`, `trip`, `ahead`.
 - `scripts/` - developer reconnaissance tooling. Not shipped, not scheduled.
 - `tests/` - pytest. The two suites that exist run with no browser, no network
   and no database.

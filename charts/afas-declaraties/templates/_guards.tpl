@@ -152,6 +152,17 @@ stops the commute and home claims as well.
 
 {{/*
 ---------------------------------------------------------------------------
+Claim ahead.
+
+Without the booking weekdays there is no pattern to plan a month from, and every
+request would sit waiting while the job ran for nothing every ten minutes.
+--------------------------------------------------------------------------- */}}
+{{- if and .Values.jobs.ahead .Values.jobs.ahead.enabled (not .Values.config.bookingWeekdays) }}
+{{- fail "jobs.ahead is enabled but config.bookingWeekdays is empty. Set it to the weekdays a desk is booked, e.g. \"mon,thu\", or disable jobs.ahead." }}
+{{- end }}
+
+{{/*
+---------------------------------------------------------------------------
 Everything else ESO must resolve.
 
 ESO applies `data` all-or-nothing: one missing or non-ACTIVE vault entry leaves

@@ -107,6 +107,23 @@ Runs every morning and files what a human approved. It reads AFAS before the
 *Declaratie insturen* click and again after it, and a claim counts as filed only
 when *Mijn declaraties* shows its lines with the manager.
 
+### 5b. Claiming a month ahead (optional)
+
+Some months are due before they end. With `BOOKING_WEEKDAYS` set (the weekdays a
+desk is booked, e.g. `mon,thu`), the weekly digest offers **Claim the rest of
+\<month\> now**, and `python -m afas_declaraties.cli ahead` does the same. The
+`ahead` job, which looks every ten minutes, plans the month's remaining working
+days from that pattern: office on the booking weekdays, home on the rest, and
+nothing on a weekend, an excluded date, a day the calendar shows as leave or a day
+already decided. Each is recorded with the reason `planned_ahead`, and the month
+is built at once, ending at the usual card, which names the days claimed ahead.
+
+Once each of those days has passed, `classify` compares it with the calendar
+instead of rewriting it. No booking on a day claimed as office, a booking on a day
+claimed as home, or leave on either is posted as a question. A day not yet filed
+leaves the claim until it is corrected. A submitted day is never touched: AFAS has
+no undo, so that one is fixed by hand with the manager.
+
 ### 6. The jaaropgaaf (optional)
 
 Daily from January to March, the `jaaropgaaf` job signs in, opens the InSite page
@@ -190,6 +207,7 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `REQUIRE_CALENDAR_EVENTS` | No | `true` | Treat a working window with no calendar entries at all as a question, not as a week spent at home |
 | `BOOKING_ORGANISERS` | No | the desk-booking tool | Comma-separated organiser names that mark a desk booking |
 | `BOOKING_SUBJECT_PREFIXES` | No | `Booking` | Comma-separated subject prefixes, matched case-insensitively |
+| `BOOKING_WEEKDAYS` | For claiming ahead | - | The weekdays a desk is booked, e.g. `mon,thu`. Claiming a month ahead plans these as office days and the other working days as home. A name it does not know is refused |
 | `EXCLUDED_DATES` | No | - | Comma-separated ISO dates never claimed (leave, holidays the calendar does not carry) |
 | `OP_DOCKER_IMAGE` | No | - | **Local dev only.** Runs the `op` CLI in a container so it does not block on a locked 1Password desktop app. Leave unset in the cluster |
 | `DOCUMENTS_PAGE_PATH` | For jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf, from the vault like the other page slugs, e.g. `<PLACEHOLDER>` |
@@ -224,6 +242,7 @@ Workloads, all in `Europe/Amsterdam`:
 | `build` | CronJob | daily 06:00, acts when a month is due |
 | `submit` | CronJob | daily 07:00 |
 | `jaaropgaaf` | CronJob | daily 09:00 in January to March. Off by default |
+| `ahead` | CronJob | every 10 minutes, 07:00 to 21:50; builds a month only when asked to claim it ahead. Off by default |
 | `slackd` | Deployment | always on |
 
 Every browser job runs with `concurrencyPolicy: Forbid`, `backoffLimit: 0`, an

@@ -16,6 +16,18 @@ class ConfigError(RuntimeError):
     """The environment is not fit to run against."""
 
 
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def _weekdays(name: str) -> frozenset[int]:
+    """``mon,thu`` as weekday numbers, Monday 0. A name it does not know is refused."""
+    names = [n.strip().lower() for n in os.environ.get(name, "").split(",") if n.strip()]
+    unknown = [n for n in names if n not in WEEKDAYS]
+    if unknown:
+        raise ConfigError(f"{name} takes {','.join(WEEKDAYS)}, not {','.join(unknown)}")
+    return frozenset(WEEKDAYS.index(n) for n in names)
+
+
 def _bool(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
     if raw is None:
@@ -57,6 +69,9 @@ class Config:
     #: Treat a working window with no calendar entries at all as a question
     #: rather than as evidence. See :func:`calendar_mcp.read_range`.
     require_calendar_events: bool = True
+    #: The weekdays a desk is booked, Monday 0. Claiming a month ahead plans these
+    #: as office days and the other working days as home.
+    booking_weekdays: frozenset[int] = field(default_factory=frozenset)
 
     #: Page slugs, configurable because they are publication names chosen by
     #: the employer and differ per environment.
@@ -139,6 +154,7 @@ class Config:
             calendar_source=source,
             timezone=os.environ.get("TZ", "Europe/Amsterdam"),
             require_calendar_events=_bool("REQUIRE_CALENDAR_EVENTS", True),
+            booking_weekdays=_weekdays("BOOKING_WEEKDAYS"),
             documents_page=os.environ.get("DOCUMENTS_PAGE_PATH", "").strip(),
             tax_intake_url=os.environ.get("TAX_INTAKE_URL", "").strip(),
             tax_intake_token=os.environ.get("TAX_INTAKE_TOKEN", "").strip(),

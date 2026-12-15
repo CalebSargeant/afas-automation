@@ -36,6 +36,9 @@ data:
   {{- with .Values.config.bookingSubjectPrefixes }}
   BOOKING_SUBJECT_PREFIXES: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.bookingWeekdays }}
+  BOOKING_WEEKDAYS: {{ . | quote }}
+  {{- end }}
   {{- with .Values.config.excludedDates }}
   EXCLUDED_DATES: {{ . | quote }}
   {{- end }}

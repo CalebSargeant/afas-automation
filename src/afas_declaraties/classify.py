@@ -16,6 +16,7 @@ from datetime import date
 
 from .models import (
     CalendarEvent,
+    ClaimType,
     DayClassification,
     Reason,
     Verdict,
@@ -115,3 +116,38 @@ def classify_day(
     result.verdict = Verdict.HOME
     result.reasons.append(Reason.NO_BOOKING)
     return result
+
+
+def plan_ahead(
+    day: date,
+    events: Iterable[CalendarEvent],
+    *,
+    config: ClassifierConfig,
+    office_weekdays: frozenset[int],
+    calendar_degraded: bool = False,
+) -> DayClassification | None:
+    """A day not worked yet, planned from the weekly pattern. None leaves it alone.
+
+    The calendar is only asked whether the day is off: a weekend, a holiday,
+    leave or a calendar that could not be read is left for classify to decide
+    once the day has passed. Office or home comes from the pattern, not from
+    bookings, which may not have been made yet.
+    """
+    seen = classify_day(day, events, config=config, calendar_degraded=calendar_degraded)
+    if seen.verdict in (Verdict.ABSENT, Verdict.AMBIGUOUS):
+        return None
+    return DayClassification(
+        day=day,
+        verdict=Verdict.OFFICE if day.weekday() in office_weekdays else Verdict.HOME,
+        reasons=[Reason.PLANNED_AHEAD],
+        evidence={"office_weekdays": sorted(office_weekdays), "calendar": seen.verdict.value},
+    )
+
+
+def ahead_mismatch(claimed: ClaimType, seen: DayClassification) -> str | None:
+    """What the calendar shows against a day claimed ahead. None when it agrees or cannot tell."""
+    if seen.verdict is Verdict.AMBIGUOUS or seen.claim_type is claimed:
+        return None
+    if seen.verdict is Verdict.ABSENT:
+        return "leave or a day off"
+    return "a desk booking" if seen.verdict is Verdict.OFFICE else "no desk booking"
