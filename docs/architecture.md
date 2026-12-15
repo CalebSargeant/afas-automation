@@ -191,7 +191,7 @@ code is built on what that form was seen to do when it was used by hand:
   Before anything is clicked it must exist once and read *Aanmaken*; otherwise
   the run stops with `PortalChanged`.
 - The claim list shows a trip as *Zakelijke kilometers*, with its date under
-  *Datum* (or *Datum boeking* when *Datum* is empty) and its kilometres under
+  *Datum* (or *Boekingsdatum* when *Datum* is empty) and its kilometres under
   *Aantal*. Nothing on the line says which trip it was.
 
 The flow:

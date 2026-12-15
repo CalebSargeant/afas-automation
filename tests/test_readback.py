@@ -401,7 +401,7 @@ def test_a_trip_line_carries_its_own_date_and_kilometres():
 
 
 def test_without_an_aantal_column_a_trip_is_unmatched_and_days_still_read():
-    header = "Dag\n\t\nDatum boeking\n\t\nDatum\n\t\nStatus\n\t\nSoort declaratie"
+    header = "Dag\n\t\nBoekingsdatum\n\t\nDatum\n\t\nStatus\n\t\nSoort declaratie"
     text = "\n".join(
         [
             header,

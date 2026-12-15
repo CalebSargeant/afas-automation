@@ -88,7 +88,7 @@ def _grid_lines(grid: str) -> list[FiledLine]:
     """A row that cannot be read raises: skipping it would under-report what is filed.
 
     A trip line's date is taken from Datum, the field its form fills, falling back
-    to Datum boeking, and its kilometres from Aantal, found by name in the header.
+    to Boekingsdatum, and its kilometres from Aantal, found by name in the header.
     A trip without them matches no trip, which stops trips and nothing else.
     """
     head, _, body = grid.partition("\n")
