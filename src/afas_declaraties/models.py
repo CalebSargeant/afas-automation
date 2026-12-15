@@ -9,18 +9,69 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 
 class ClaimType(enum.StrEnum):
-    """What is being claimed for a day.
+    """What is being claimed.
 
-    These are mutually exclusive for a given date. Art. 31a lid 12 Wet LB 1964
-    bars claiming the commute exemption and the working-from-home exemption on
-    the same day, and the database enforces it as well as the code.
+    Commute and home are mutually exclusive for a given date. Art. 31a lid 12
+    Wet LB 1964 bars claiming the commute exemption and the working-from-home
+    exemption on the same day, and the database enforces it as well as the code.
+    A trip is business kilometres on top of whatever the day claims, never a
+    second commute, so it can share a date with either, and several can.
     """
 
     COMMUTE = "commute"
     HOME = "home"
+    TRIP = "trip"
+
+
+#: The claims a working day holds one of. Trips live in a table of their own.
+DAY_CLAIMS = (ClaimType.COMMUTE, ClaimType.HOME)
+
+#: The transport types the business-kilometre form reports, by AFAS code.
+TRANSPORT = {
+    "11": "petrol car",
+    "12": "diesel car",
+    "13": "(plug-in) hybrid",
+    "14": "electric car",
+    "15": "other fuel",
+    "21": "motorbike",
+}
+
+#: Longest text a trip carries. The purpose is the Toelichting, kept short.
+TRIP_TEXT_MAX = 100
+
+
+def parse_trip(
+    day: str, km: str, *, transport: str, origin: str, destination: str, purpose: str
+) -> tuple[dict, dict[str, str]]:
+    """A trip as typed, from the CLI or Slack. Returns its values and a problem per field."""
+    trip = {
+        "transport": transport,
+        "origin": origin.strip(),
+        "destination": destination.strip(),
+        "purpose": purpose.strip(),
+    }
+    problems = {}
+    try:
+        trip["day"] = date.fromisoformat(day.strip())
+    except ValueError:
+        problems["day"] = "give the date as YYYY-MM-DD"
+    try:
+        trip["km"] = Decimal(km.strip().replace(",", "."))
+    except InvalidOperation:
+        trip["km"] = Decimal("NaN")
+    value = trip["km"]
+    if not (value.is_finite() and 0 < value < 1_000_000 and value.as_tuple().exponent >= -2):
+        problems["km"] = "more than 0 km, with at most two decimals"
+    if transport not in TRANSPORT:
+        problems["transport"] = "one of " + ", ".join(f"{c} {n}" for c, n in TRANSPORT.items())
+    for name in ("origin", "destination", "purpose"):
+        if not 0 < len(trip[name]) <= TRIP_TEXT_MAX:
+            problems[name] = f"1 to {TRIP_TEXT_MAX} characters"
+    return trip, problems
 
 
 class DayState(enum.StrEnum):

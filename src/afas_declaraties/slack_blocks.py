@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .models import ClaimType
+from .models import TRANSPORT, TRIP_TEXT_MAX, ClaimType
 
 #: Separator for button values. Neither an ISO date, a period id nor a hex
 #: digest can contain it, so parsing is unambiguous and a malformed value is a
@@ -19,6 +19,8 @@ APPROVE = "period_approve"
 REJECT = "period_reject"
 CORRECT = "open_corrections"
 MODAL_CALLBACK = "day_corrections"
+ADD_TRIP = "add_trip"
+TRIP_CALLBACK = "trip_add"
 
 _CHOICES = [
     ("office", "Office (commute)"),
@@ -141,34 +143,141 @@ def approval_card(
             "type": "actions",
             "block_id": "period_decision",
             "elements": [
-                {
-                    "type": "button",
-                    "action_id": APPROVE,
-                    "style": "primary",
-                    "text": {"type": "plain_text", "text": "Approve and submit"},
-                    "value": value,
-                    "confirm": {
-                        "title": {"type": "plain_text", "text": "Submit for good?"},
-                        "text": {
-                            "type": "mrkdwn",
-                            "text": f"*{len(days)}* {label} days for period {period:02d}/{year}. "
-                            "This cannot be undone and goes to your manager.",
-                        },
-                        "confirm": {"type": "plain_text", "text": "Submit"},
-                        "deny": {"type": "plain_text", "text": "Cancel"},
-                    },
-                },
-                {
-                    "type": "button",
-                    "action_id": REJECT,
-                    "style": "danger",
-                    "text": {"type": "plain_text", "text": "Reject"},
-                    "value": value,
-                },
+                *_decide(
+                    value,
+                    f"*{len(days)}* {label} days for period {period:02d}/{year}. "
+                    "This cannot be undone and goes to your manager.",
+                ),
                 correct,
             ],
         }
     )
+    return blocks
+
+
+def _decide(value: str, consequence: str) -> list[dict]:
+    """Approve and Reject, for a card that files something for good."""
+    return [
+        {
+            "type": "button",
+            "action_id": APPROVE,
+            "style": "primary",
+            "text": {"type": "plain_text", "text": "Approve and submit"},
+            "value": value,
+            "confirm": {
+                "title": {"type": "plain_text", "text": "Submit for good?"},
+                "text": {"type": "mrkdwn", "text": consequence},
+                "confirm": {"type": "plain_text", "text": "Submit"},
+                "deny": {"type": "plain_text", "text": "Cancel"},
+            },
+        },
+        {
+            "type": "button",
+            "action_id": REJECT,
+            "style": "danger",
+            "text": {"type": "plain_text", "text": "Reject"},
+            "value": value,
+        },
+    ]
+
+
+def _escape(text: str) -> str:
+    """Typed text, so a ``<`` cannot turn into a mention or a link."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _km(value) -> str:
+    return f"{value:.2f}".replace(".", ",")
+
+
+def _trip(t: dict, route: str = "") -> str:
+    shown = f", AFAS route {route} km" if route else ""
+    return (
+        f"• {t['day'].strftime('%a %d-%m-%Y')} · *{_km(t['km'])} km* · "
+        f"{_escape(t['origin'])} → {_escape(t['destination'])} · {_escape(t['purpose'])} "
+        f"_({TRANSPORT.get(t['transport'], t['transport'])}{shown})_"
+    )
+
+
+def trip_card(
+    *,
+    year: int,
+    period: int,
+    trips: list[dict],
+    digest: str,
+    dry_run: bool,
+    routes: dict[int, str] | None = None,
+    already: list[date] | None = None,
+    top_up: bool = False,
+) -> list[dict]:
+    """The ask for a month's business trips. Every trip it would file is on it.
+
+    The form files a trip on its only button, with no draft behind it, so approving
+    this is what sends each trip to the manager.
+    """
+    routes = routes or {}
+    title = f"Trip claim — {period:02d}/{year}" + (" (top-up)" if top_up else "")
+    total = sum(t["km"] for t in trips)
+    blocks: list[dict] = [
+        {"type": "header", "text": {"type": "plain_text", "text": title}},
+        {
+            "type": "section",
+            "fields": [
+                {"type": "mrkdwn", "text": f"*Trips*\n{len(trips)}"},
+                {"type": "mrkdwn", "text": f"*Kilometres*\n{_km(total)}"},
+                {"type": "mrkdwn", "text": f"*Period*\n{period:02d}/{year}"},
+            ],
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": "\n".join(_trip(t, routes.get(t["id"], "")) for t in trips) or "_no trips_",
+            },
+        },
+    ]
+    if already:
+        names = ", ".join(d.strftime("%d-%m") for d in already)
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f":white_check_mark: *Already in AFAS* ({len(already)}): {names}\n"
+                    "_Not claimed again on this card._",
+                },
+            }
+        )
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"digest `{digest}` · "
+                    + (
+                        "DRY RUN — the form was filled and checked, nothing will be submitted"
+                        if dry_run
+                        else "Approving files each trip with your manager, with no draft first"
+                    ),
+                }
+            ],
+        }
+    )
+    if not dry_run:
+        consequence = (
+            f"*{len(trips)}* trip(s), {_km(total)} km, for period {period:02d}/{year}. "
+            "Each goes straight to your manager and cannot be undone."
+        )
+        blocks.append(
+            {
+                "type": "actions",
+                "block_id": "period_decision",
+                "elements": _decide(
+                    decision_value(year, period, ClaimType.TRIP, digest), consequence
+                ),
+            }
+        )
     return blocks
 
 
@@ -181,7 +290,13 @@ def decided_card(blocks: list[dict], outcome: str) -> list[dict]:
     return kept + [{"type": "section", "text": {"type": "mrkdwn", "text": outcome}}]
 
 
-def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
+def weekly_digest(
+    rows: list[dict],
+    *,
+    week_start: date,
+    trips: list[dict] | None = None,
+    add_trip: bool = False,
+) -> list[dict]:
     """The weekly review. Unresolved days lead, because they need an answer."""
     needs = [r for r in rows if r["state"] == "needs_input"]
     settled = [r for r in rows if r["state"] != "needs_input"]
@@ -202,6 +317,12 @@ def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
         {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines) or "_no days_"}},
     ]
 
+    if trips:
+        listed = "\n".join(f"{_trip(t)} — {t['state']}" for t in trips)
+        blocks.append(
+            {"type": "section", "text": {"type": "mrkdwn", "text": f":car: *Trips*\n{listed}"}}
+        )
+
     if needs:
         detail = "\n".join(
             f"• *{r['day'].strftime('%a %d-%m')}* — {', '.join(r.get('reasons') or []) or 'unknown'}"
@@ -217,21 +338,92 @@ def weekly_digest(rows: list[dict], *, week_start: date) -> list[dict]:
             }
         )
 
-    blocks.append(
+    buttons = [
         {
-            "type": "actions",
-            "block_id": "week_actions",
-            "elements": [
-                {
-                    "type": "button",
-                    "action_id": CORRECT,
-                    "text": {"type": "plain_text", "text": "Correct days"},
-                    "value": f"week{SEP}{week_start.isoformat()}",
-                }
-            ],
+            "type": "button",
+            "action_id": CORRECT,
+            "text": {"type": "plain_text", "text": "Correct days"},
+            "value": f"week{SEP}{week_start.isoformat()}",
         }
-    )
+    ]
+    if add_trip:
+        buttons.append(
+            {
+                "type": "button",
+                "action_id": ADD_TRIP,
+                "text": {"type": "plain_text", "text": "Add a trip"},
+                "value": "trip",
+            }
+        )
+    blocks.append({"type": "actions", "block_id": "week_actions", "elements": buttons})
     return blocks
+
+
+def _text_input(block_id: str, label: str, hint: str) -> dict:
+    return {
+        "type": "input",
+        "block_id": block_id,
+        "label": {"type": "plain_text", "text": label},
+        "hint": {"type": "plain_text", "text": hint},
+        "element": {
+            "type": "plain_text_input",
+            "action_id": "value",
+            "max_length": TRIP_TEXT_MAX,
+        },
+    }
+
+
+def trip_modal(transport: str = "") -> dict:
+    """Record one business trip. Recording claims nothing: its month's card does."""
+    options = [
+        {"text": {"type": "plain_text", "text": f"{code} {name}"}, "value": code}
+        for code, name in TRANSPORT.items()
+    ]
+    vehicle = {"type": "static_select", "action_id": "value", "options": options}
+    if transport in TRANSPORT:
+        vehicle["initial_option"] = next(o for o in options if o["value"] == transport)
+    return {
+        "type": "modal",
+        "callback_id": TRIP_CALLBACK,
+        "title": {"type": "plain_text", "text": "Add a trip"},
+        "submit": {"type": "plain_text", "text": "Record"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "blocks": [
+            {
+                "type": "input",
+                "block_id": "day",
+                "label": {"type": "plain_text", "text": "Date"},
+                "element": {"type": "datepicker", "action_id": "value"},
+            },
+            _text_input("origin", "From", "A full address, or a town."),
+            _text_input("destination", "To", "A full address, or a town."),
+            _text_input(
+                "km",
+                "Kilometres",
+                "Business km only: on an office day, just the km on top of the commute.",
+            ),
+            _text_input("purpose", "Purpose", "Short. It goes in the Toelichting."),
+            {
+                "type": "input",
+                "block_id": "transport",
+                "label": {"type": "plain_text", "text": "Transport"},
+                "element": vehicle,
+            },
+        ],
+    }
+
+
+def read_trip_modal(values: dict) -> dict[str, str]:
+    """What was typed in :func:`trip_modal`, by field, as text."""
+    picked = {block: (field.get("value") or {}) for block, field in values.items()}
+    return {
+        "day": picked.get("day", {}).get("selected_date") or "",
+        "transport": ((picked.get("transport", {}).get("selected_option")) or {}).get("value", ""),
+        **{
+            name: picked.get(name, {}).get("value") or ""
+            for name in ("origin", "destination", "km", "purpose")
+        },
+    }
 
 
 def corrections_modal(days: list[dict], *, private_metadata: str) -> dict:

@@ -1,6 +1,7 @@
 """Block Kit payloads and the approval encoding."""
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -8,12 +9,14 @@ from afas_declaraties.models import ClaimType
 from afas_declaraties.slack_blocks import (
     APPROVE,
     CORRECT,
+    REJECT,
     SEP,
     approval_card,
     corrections_modal,
     decided_card,
     decision_value,
     parse_decision_value,
+    trip_card,
     weekly_digest,
 )
 
@@ -187,3 +190,59 @@ def test_weekly_digest_leads_with_unresolved_days():
     ]
     text = " ".join(str(b) for b in weekly_digest(rows, week_start=date(2026, 8, 31)))
     assert "Undecided" in text and "booking_withdrawn" in text
+
+
+TRIPS = [
+    {
+        "id": 7,
+        "day": date(2026, 9, 3),
+        "km": Decimal("42.50"),
+        "transport": "11",
+        "origin": "Office",
+        "destination": "Venue <b>",
+        "purpose": "Team day",
+        "state": "confirmed",
+    },
+    {
+        "id": 8,
+        "day": date(2026, 9, 3),
+        "km": Decimal("8.00"),
+        "transport": "11",
+        "origin": "Venue",
+        "destination": "Home",
+        "purpose": "Back",
+        "state": "confirmed",
+    },
+]
+
+
+def test_a_trip_card_shows_every_trip_it_would_file():
+    blocks = trip_card(
+        year=2026, period=9, trips=TRIPS, digest="d", dry_run=False, routes={7: "38,2"}
+    )
+    assert blocks[1]["fields"][1]["text"] == "*Kilometres*\n50,50"
+    assert blocks[2]["text"]["text"].splitlines() == [
+        "• Thu 03-09-2026 · *42,50 km* · Office → Venue &lt;b&gt; · Team day "
+        "_(petrol car, AFAS route 38,2 km)_",
+        "• Thu 03-09-2026 · *8,00 km* · Venue → Home · Back _(petrol car)_",
+    ]
+
+
+def test_approving_a_trip_card_is_bound_to_its_digest_and_says_there_is_no_draft():
+    blocks = trip_card(year=2026, period=9, trips=TRIPS, digest="abc123", dry_run=False)
+    approve, reject = next(b for b in blocks if b["type"] == "actions")["elements"]
+    assert (approve["action_id"], reject["action_id"]) == (APPROVE, REJECT)
+    assert parse_decision_value(approve["value"]) == (2026, 9, ClaimType.TRIP, "abc123")
+    assert "cannot be undone" in approve["confirm"]["text"]["text"]
+
+
+def test_a_dry_trip_card_has_nothing_to_decide():
+    blocks = trip_card(year=2026, period=9, trips=TRIPS, digest="d", dry_run=True)
+    assert not [b for b in blocks if b["type"] == "actions"]
+    assert "DRY RUN" in str(blocks)
+
+
+def test_weekly_digest_shows_the_trips_recorded_that_week():
+    rows = [{"day": DAYS[0], "claim_type": "commute", "state": "planned", "reasons": []}]
+    text = str(weekly_digest(rows, week_start=date(2026, 8, 31), trips=TRIPS))
+    assert ":car: *Trips*" in text and "*8,00 km* · Venue → Home · Back" in text

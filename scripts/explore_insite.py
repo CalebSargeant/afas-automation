@@ -7,7 +7,10 @@ elements whose real ``<input>`` lives in a shadow root, so a plain
 ``document.querySelectorAll`` sees the wrappers and nothing useful -- every
 walk here descends through open shadow roots.
 
-Read-only. It never clicks a submit control.
+Read-only. It never clicks a submit control, so it is also how a form's ids
+are checked before anything is filed on it: ``actions`` lists each action
+control's id and text (an Aanmaken that files a claim among them), and
+``references`` each lookup's id, label and value.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ OUT_DIR = REPO_ROOT / "artifacts"
 # <afas-text-input> is reported with the id its shadow <input> actually carries.
 JS_DUMP = r"""
 () => {
-  const out = {links: [], fields: [], customElements: [], frames: [], text: ''};
+  const out = {links: [], fields: [], customElements: [], frames: [], actions: [], references: [], text: ''};
   const seen = new Set();
 
   function walk(root, depth) {
@@ -53,6 +56,15 @@ JS_DUMP = r"""
         out.links.push({
           href: el.href,
           text: (el.innerText || el.textContent || '').trim().slice(0, 120),
+        });
+      }
+      if ((el.id || '').includes('_Actions_')) {
+        const text = [el, el.shadowRoot].filter(Boolean).map(n => n.textContent || '').join(' ');
+        out.actions.push({id: el.id, tag, text: text.replace(/\s+/g, ' ').trim().slice(0, 60)});
+      }
+      if (tag === 'afas-reference') {
+        out.references.push({
+          id: el.id || '', label: el.getAttribute('label') || '', value: el.getAttribute('value') || '',
         });
       }
       if (tag === 'iframe') {
@@ -156,6 +168,8 @@ def main() -> int:
             len(calls),
             out,
         )
+        for action in data["actions"]:
+            logger.info("action %s reads %r", action["id"], action["text"])
     return 0
 
 

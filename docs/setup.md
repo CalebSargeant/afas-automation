@@ -36,6 +36,9 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `TAX_INTAKE_URL` | for jaaropgaaf | - | The tax pack's intake endpoint. |
 | `TAX_INTAKE_TOKEN` | for jaaropgaaf | - | Bearer token the intake checks. A credential. |
 | `TAX_INTAKE_ITEM` | no | `jaaropgaaf-afas` | The tax pack checklist item the file fills. |
+| `TRIPS_ENABLED` | no | `false` | `true` claims the business trips recorded with `trip add`. `DRY_RUN` still applies. |
+| `TRIP_PAGE_PATH` | if trips are on | - | The whole path of the business-kilometre form, from the vault. `build` refuses to run with trips on and this unset. |
+| `TRIP_TRANSPORT` | for `trip add` | - | AFAS transport code a trip is recorded with when `--transport` is not given: `11` petrol, `12` diesel, `13` (plug-in) hybrid, `14` electric, `15` other fuel, `21` motorbike. |
 
 Nothing here has a tenant-specific default. `Config.from_env()` is a frozen
 dataclass built once at startup, and a missing required value is a clean exit
@@ -187,7 +190,41 @@ python scripts/explore_insite.py <PATH> --headed --net --wait 10
 Read-only. It walks light DOM **and open shadow roots** together, so a control
 rendered inside a custom element is reported with the id its inner `<input>`
 actually carries. It never clicks a submit control. Run this first whenever
-`PortalChanged` is raised.
+`PortalChanged` is raised. Its log also names every action control and what it
+reads, which is how an *Aanmaken* that files a claim is found by id.
+
+### Business trips
+
+Trips go on a form of their own, one per declaration, with no draft: its only
+button, *Aanmaken*, files the claim. `build` enters each trip and reads it back
+but never clicks; `submit` clicks after the Slack approval. Before the first live
+trip claim:
+
+1. Check the form's ids, read-only:
+   `python scripts/explore_insite.py <TRIP_PAGE_PATH> --out artifacts/trip-form.json`.
+   The filler expects one `Window_0_Actions_AntaUpdateCloseWebForm` reading
+   *Aanmaken*, and the fields `Date`, `ViTr`, `KmFr`, `KmTo`, `KmCa`, `Qu` and
+   `Re` under `Window_0_Declaratie_HrZ50_`.
+2. Check *Mijn declaraties* shows a trip filed by hand with its date under
+   *Datum* and its kilometres under *Aantal*:
+   `python scripts/explore_insite.py <CLAIMS_PAGE_PATH> --out artifacts/claims.json`.
+   That is what a trip is matched on.
+3. Put `TRIP_PAGE_PATH` in the vault, and set `TRIP_TRANSPORT`.
+4. Set `TRIPS_ENABLED=true`. With `DRY_RUN=true` the next due month is rehearsed
+   and its card cannot be approved; to rehearse once without pausing the live
+   claims, run `build --period YYYY-MM` with `DRY_RUN=true` in the environment.
+
+```bash
+python -m afas_declaraties.cli trip add 2026-09-03 42.5 --purpose "<PLACEHOLDER>" \
+  --from "<PLACEHOLDER>" --to "<PLACEHOLDER>"
+python -m afas_declaraties.cli trip list --period 2026-09
+python -m afas_declaraties.cli trip remove <ID>
+```
+
+With trips on, the weekly digest also has **Add a trip**, which records the same
+values from a Slack form. In the cluster, run the CLI in the `slackd` pod, which
+has the database settings:
+`kubectl exec deploy/<RELEASE>-slackd -- python -m afas_declaraties.cli trip list`.
 
 ## Tests
 

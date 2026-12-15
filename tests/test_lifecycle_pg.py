@@ -33,7 +33,7 @@ def conn():
     assert "test" in DSN, "this test drops tables; point it at a throwaway database"
     with store.connect(DSN) as c:
         with c.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS claim_day, submission, slack_interaction")
+            cur.execute("DROP TABLE IF EXISTS trip, claim_day, submission, slack_interaction")
         c.commit()
         store.ensure_schema(c)
         yield c
@@ -51,6 +51,7 @@ def cfg():
         op_item="item",
         op_vault="vault",
         dry_run=False,
+        trips_enabled=False,
         slack_bot_token="",
         slack_channel="",
         approver_ids=frozenset(),

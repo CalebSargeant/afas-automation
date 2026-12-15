@@ -18,11 +18,14 @@ from afas_declaraties.insite import (
     ClaimLine,
     InSiteError,
     PortalChanged,
+    TripLine,
     available_actions,
+    fill_trip,
     find_workflow_action,
     set_or_verify_quantity,
     set_reference,
     verify_row,
+    verify_trip,
 )
 
 
@@ -258,3 +261,148 @@ def test_a_period_search_cannot_find_refuses():
     with pytest.raises(PortalChanged, match="PeId=9"):
         set_reference(page, 1, "PeId", "9")
     assert page.held is None
+
+
+# --- the business-kilometre form ----------------------------------------------
+#
+# One trip per declaration and no draft: its only button, Aanmaken, files the
+# claim. So every field is read back first, and the button is clicked only when
+# asked, found by its id, and reading Aanmaken.
+
+FIELD = "#Window_0_Declaratie_HrZ50_{} input"
+SEND = "#Window_0_Actions_AntaUpdateCloseWebForm"
+TRANSPORT_HOST = "#Window_0_Declaratie_HrZ50_ViTr_typeahead-base"
+TRIP = TripLine(
+    date(2026, 9, 3),
+    quantity="42,50",
+    transport="11",
+    origin="Office",
+    destination="Venue 1, 1234 AB Town",
+    purpose="Team day",
+)
+
+
+class TripField:
+    def __init__(self, page, selector):
+        self.page, self.selector = page, selector
+
+    @property
+    def first(self):
+        return self
+
+    def fill(self, value):
+        self.page.values[self.selector] = value
+        if self.selector == FIELD.format("KmTo"):
+            # Working the route out fills Aantal by itself, rounded up.
+            self.page.values[FIELD.format("KmCa")] = "12,3"
+            self.page.values[FIELD.format("Qu")] = "13"
+
+    def press(self, key):
+        pass
+
+    def input_value(self, timeout=None):
+        if self.selector == FIELD.format("Qu") and self.page.held_km:
+            return self.page.held_km
+        return self.page.values.get(self.selector, "")
+
+    def is_disabled(self, timeout=None):
+        return False
+
+    def click(self, timeout=None):
+        if self.selector.startswith("afas-menu-item"):
+            self.page.values[TRANSPORT_HOST] = self.selector.split("'")[1]
+        elif self.selector == SEND:
+            self.page.sent += 1
+
+    def get_attribute(self, name):
+        return self.page.values.get(self.selector)
+
+    def count(self):
+        return self.page.buttons if self.selector == SEND else 1
+
+    def evaluate(self, js):
+        return f"\n  {self.page.label}  "
+
+
+class TripPage:
+    def __init__(self, label="Aanmaken", buttons=1, held_km=""):
+        self.label, self.buttons, self.held_km = label, buttons, held_km
+        self.values: dict[str, str] = {}
+        self.sent = 0
+        self.keyboard = self
+
+    def goto(self, url, **kw):
+        self.url = url
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def type(self, text):
+        pass
+
+    def locator(self, selector):
+        return TripField(self, selector)
+
+
+def test_a_rehearsed_trip_is_entered_and_checked_and_never_sent():
+    page = TripPage()
+    assert fill_trip(page, "https://portal.example.invalid/trip", TRIP) == "12,3"
+    assert page.sent == 0
+    assert page.values[FIELD.format("Qu")] == "42,50", "the approved km, not the route's"
+    assert page.values["#Window_0_Declaratie_HrZ50_Re textarea"] == "Team day"
+
+
+def test_a_live_trip_is_sent_once():
+    page = TripPage()
+    fill_trip(page, "https://portal.example.invalid/trip", TRIP, dry_run=False)
+    assert page.sent == 1
+
+
+def test_a_distance_the_form_will_not_hold_is_never_sent():
+    page = TripPage(held_km="13")
+    with pytest.raises(InSiteError, match="Qu would not hold"):
+        fill_trip(page, "https://portal.example.invalid/trip", TRIP, dry_run=False)
+    assert page.sent == 0
+
+
+@pytest.mark.parametrize(
+    "label, buttons", [("Verwijderen", 1), ("Aanmaken", 0), ("Aanmaken", 2), ("", 1)]
+)
+def test_an_aanmaken_that_is_not_the_one_expected_is_never_clicked(label, buttons):
+    page = TripPage(label=label, buttons=buttons)
+    with pytest.raises(PortalChanged, match="Refusing to click"):
+        fill_trip(page, "https://portal.example.invalid/trip", TRIP, dry_run=False)
+    assert page.sent == 0
+
+
+def trip_row(**changes):
+    row = {
+        "date": "03-09-2026",
+        "transport": "11",
+        "from": "Office",
+        "to": "Venue 1, 1234 AB Town",
+        "km": "42,5",
+        "purpose": "Team day",
+    }
+    return row | changes
+
+
+def test_a_trip_row_that_holds_the_approved_values_passes():
+    verify_trip(trip_row(), TRIP)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"date": "04-09-2026"},
+        {"transport": "12"},
+        {"from": "Home"},
+        {"to": "Venue 1"},
+        {"purpose": "Team"},
+        {"km": "43"},
+        {"km": ""},
+    ],
+)
+def test_a_trip_row_that_differs_anywhere_refuses(changes):
+    with pytest.raises(InSiteError, match="mismatch"):
+        verify_trip(trip_row(**changes), TRIP)

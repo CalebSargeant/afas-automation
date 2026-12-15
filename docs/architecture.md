@@ -12,15 +12,15 @@
 | Entra sign-in | `src/afas_declaraties/entra.py` | Interactive Microsoft SSO as a state machine. |
 | Session | `src/afas_declaraties/session.py` | `open_session()`: a Chromium context that is signed in and settled. |
 | Credentials | `src/afas_declaraties/onepassword.py` | `get_field()` / `get_totp()` via the `op` CLI. |
-| Portal driver | `src/afas_declaraties/insite.py` | The verzameldeclaratie form: rows, verification, draft creation. |
-| Read-back | `src/afas_declaraties/readback.py` | What AFAS holds, read from *Mijn declaraties*. Build and submit trust this over the ledger. |
+| Portal driver | `src/afas_declaraties/insite.py` | The verzameldeclaratie form: rows, verification, draft creation. The business-kilometre form: `fill_trip()`. |
+| Read-back | `src/afas_declaraties/readback.py` | What AFAS holds, read from *Mijn declaraties*. Build and submit trust this over the ledger. `trip_position()` matches trips by date and *Aantal*. |
 | Alerts | `src/afas_declaraties/alerts.py` | Posts failed and skipped runs straight to Slack, without the database. |
 | Ledger | `src/afas_declaraties/store.py` | Raw-SQL Postgres store, advisory lock, approval digest, interaction dedupe. |
 | Config | `src/afas_declaraties/config.py` | `Config.from_env()`. No tenant-specific defaults. |
 | Slack blocks | `src/afas_declaraties/slack_blocks.py` | `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. |
 | Slack daemon | `src/afas_declaraties/slackd.py` | Socket Mode app and the `/tmp/healthy` heartbeat. |
 | Jaaropgaaf | `src/afas_declaraties/documents.py` | Picks the year's jaaropgaaf link, fetches it over the signed-in context and posts it to the tax pack. `pick()` is pure. |
-| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`. |
+| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`. |
 | Recon tooling | `scripts/` | `bootstrap_session.py`, `explore_insite.py`. Dev only. |
 | Chart | `charts/afas-declaraties/` | In-repo Helm chart, released with the image. |
 
@@ -171,6 +171,56 @@ new card.
 Without this job the approval click updates Postgres and stops there: the last
 step into AFAS stays manual, which is the thing the pipeline exists to remove.
 
+### Trips
+
+A business trip by car is claimed by the kilometre on a form of its own. The
+code is built on what that form was seen to do when it was used by hand:
+
+- It takes **one trip per declaration**, entered on the page itself
+  (`Window_0`), not in row dialogs.
+- Its only button, *Aanmaken*, sends the claim **straight to the manager**. There
+  is no draft. So here *Aanmaken* is the irreversible click, and it waits for an
+  approval the way *Declaratie insturen* does for the other two.
+- Its fields are AFAS's own ids, like the other forms': `Date`, the transport
+  type `ViTr` (a lookup), the addresses `KmFr` and `KmTo`, the distance AFAS works
+  out for the route `KmCa`, the count `Qu` and the explanation `Re`. Working the
+  route out fills `Qu` by itself, rounded up, so `Qu` is set after it. The
+  predefined places, the return switch, favourites and attachments are left
+  alone. The page path is the only setting, `TRIP_PAGE_PATH`.
+- *Aanmaken* is taken to be the page-level `Window_0_Actions_AntaUpdateCloseWebForm`.
+  Before anything is clicked it must exist once and read *Aanmaken*; otherwise
+  the run stops with `PortalChanged`.
+- The claim list shows a trip as *Zakelijke kilometers*, with its date under
+  *Datum* (or *Boekingsdatum* when *Datum* is empty) and its kilometres under
+  *Aantal*. Nothing on the line says which trip it was.
+
+The flow:
+
+1. `trip add` records a trip: date, km, transport, from, to and a short purpose.
+   A trip is the kilometres on top of whatever the day claims, never a second
+   commute, so it lives in a table of its own and several can share a date.
+2. Once the month is due, `build` reads the claim list. The trips on one date
+   stand together: when AFAS holds exactly their kilometres with the manager they
+   are recorded as filed, when it holds no trip that day they are claimed, and
+   anything else goes to `needs_input` with an alert.
+3. Each trip left is entered on the real form and every field is read back, and
+   *Aanmaken* is found and checked but not clicked. One card lists every trip with
+   the distance AFAS worked out for its route. The submission is `drafted` under
+   `DRY_RUN`, `awaiting_approval` otherwise; the card's digest covers every value
+   a trip is filed with.
+4. `submit` re-derives that digest, before signing in and again from the exact
+   list it is about to send. It reads the claim list and sends only when every
+   trip is absent from it. `in_flight` is written before the first click. Each
+   trip is entered and checked again, then sent.
+5. The claim list is read once more, and the round is `submitted` only when AFAS
+   shows every trip with the manager. A partial result is settled from AFAS on the
+   next run: what went in is recorded, the round becomes `failed`, and the next
+   build puts the rest on a new card. Nothing is ever sent twice to find out.
+
+Trips are off unless `TRIPS_ENABLED=true`, and `DRY_RUN` still applies. With
+trips on and no `TRIP_PAGE_PATH`, `build` refuses to run at all, and `submit`
+holds trip declarations with one alert.
+
 ### Alerts
 
 `alerts.alert()` posts straight to the Slack channel and never raises. It does not
@@ -291,6 +341,15 @@ Two write rules protect history:
 filed. A Slack approval is bound to that digest, so if the set of days changes
 after the card is posted the digest moves and the approval is void. An approval
 can never be replayed against different content.
+
+### `trip`
+
+One row per business trip, not keyed by date: several trips can share a date,
+and a trip never stands in for the day's own claim. `state` runs `confirmed` (as
+recorded) to `submitted`, with `needs_input` when AFAS disagrees and `excluded`
+for `trip remove`. Only a `confirmed` trip whose date has passed is claimed.
+`submission_id` names the round, and so the card and approval, it went out on.
+A filed trip's date counts towards `complete()` like a filed day.
 
 ### `slack_interaction`
 

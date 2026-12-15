@@ -17,13 +17,14 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page
 
 from .config import ConfigError
 from .insite import PortalChanged
-from .models import ClaimType
+from .models import DAY_CLAIMS, ClaimType
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,8 @@ class FiledLine:
     day: date
     status: str
     claim_type: ClaimType | None  # None: a kind this app does not claim
+    #: Aantal, read for trips only: their kilometres are what tells them apart.
+    quantity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -76,13 +79,23 @@ def _claim_type(soort: str) -> ClaimType | None:
         return ClaimType.COMMUTE
     if soort.startswith("thuiswerk"):
         return ClaimType.HOME
+    if soort.startswith("zakelijke kilometers"):
+        return ClaimType.TRIP
     return None
 
 
 def _grid_lines(grid: str) -> list[FiledLine]:
-    """A row that cannot be read raises: skipping it would under-report what is filed."""
+    """A row that cannot be read raises: skipping it would under-report what is filed.
+
+    A trip line's date is taken from Datum, the field its form fills, falling back
+    to Boekingsdatum, and its kilometres from Aantal, found by name in the header.
+    A trip without them matches no trip, which stops trips and nothing else.
+    """
+    head, _, body = grid.partition("\n")
+    columns = head.split("\t")[1:]
+    amount = 5 + columns.index("Aantal") if "Aantal" in columns else None
     lines = []
-    for raw in grid.splitlines():
+    for raw in body.splitlines():
         row = raw.lstrip("\t ")
         if not _ROW.match(row):
             if "\t" in row and _DATE.search(row):
@@ -90,8 +103,12 @@ def _grid_lines(grid: str) -> list[FiledLine]:
             continue
         cells = [cell.strip() for cell in row.split("\t")]
         try:
-            day = datetime.strptime(cells[1], "%d-%m-%Y").date()
-            lines.append(FiledLine(day, cells[3], _claim_type(cells[4])))
+            kind, booked, quantity = _claim_type(cells[4]), cells[1], None
+            if kind is ClaimType.TRIP:
+                booked = cells[2] if _DATE.fullmatch(cells[2]) else cells[1]
+                quantity = cells[amount] if amount is not None and amount < len(cells) else None
+            day = datetime.strptime(booked, "%d-%m-%Y").date()
+            lines.append(FiledLine(day, cells[3], kind, quantity))
         except (IndexError, ValueError) as exc:
             raise PortalChanged(f"unreadable claim row: {row[:80]!r}") from exc
     return lines
@@ -242,11 +259,11 @@ def complete(lines: list[FiledLine], filed: Iterable[date]) -> list[FiledLine]:
 
 
 def position(lines: Iterable[FiledLine], claim_type: ClaimType, days: Iterable[date]) -> Position:
-    """Sort ``days`` by what AFAS shows for them."""
+    """Sort ``days`` by what AFAS shows for them. A trip on a day is no claim of the day's."""
     wanted = set(days)
     by_day: dict[date, list[FiledLine]] = {}
     for line in lines:
-        if line.claim_type is not None:
+        if line.claim_type in DAY_CLAIMS:
             by_day.setdefault(line.day, []).append(line)
 
     filed, draft, absent, conflict = [], [], [], []
@@ -270,3 +287,59 @@ def position(lines: Iterable[FiledLine], claim_type: ClaimType, days: Iterable[d
         and any(line.claim_type is claim_type and line.status == STATUS_DRAFT for line in here)
     )
     return Position(filed, draft, absent, conflict, other_drafts)
+
+
+def _amount(text: str | None) -> Decimal | None:
+    try:
+        value = Decimal((text or "").replace(",", "."))
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() else None
+
+
+def trip_position(
+    lines: Iterable[FiledLine],
+    trips: Iterable[tuple[date, Decimal]],
+    settled: Iterable[tuple[date, Decimal]] = (),
+) -> Position:
+    """Sort trips, given as (date, km), by what AFAS shows for them.
+
+    `settled` are trips the ledger already holds as filed. Each takes one
+    matching line off what AFAS shows for its date, so an earlier trip on the
+    same date does not count against a new one; only the leftover lines decide.
+
+    The list shows a trip's date and kilometres, not which trip it was, so the
+    trips on one date stand together: filed when AFAS holds exactly their
+    kilometres with the manager, absent when it holds no trip that day, and in
+    conflict otherwise. A date comes back once per trip. The form has no draft.
+    """
+    wanted: dict[date, list[Decimal]] = {}
+    for day, km in trips:
+        wanted.setdefault(day, []).append(Decimal(str(km)))
+    held: dict[date, list[FiledLine]] = {}
+    for line in lines:
+        if line.claim_type is ClaimType.TRIP:
+            held.setdefault(line.day, []).append(line)
+    for day, km in settled:
+        here = held.get(day, [])
+        for i, line in enumerate(here):
+            if _amount(line.quantity) == Decimal(str(km)) and line.status in STATUS_FILED:
+                del here[i]
+                break
+
+    filed, absent, conflict = [], [], []
+    for day, kms in sorted(wanted.items()):
+        here = held.get(day, [])
+        amounts = [_amount(line.quantity) for line in here]
+        if not here:
+            bucket = absent
+        elif (
+            all(line.status in STATUS_FILED for line in here)
+            and None not in amounts
+            and sorted(amounts) == sorted(kms)
+        ):
+            bucket = filed
+        else:
+            bucket = conflict
+        bucket.extend([day] * len(kms))
+    return Position(filed, [], absent, conflict, [])

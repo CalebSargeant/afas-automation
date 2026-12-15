@@ -51,6 +51,12 @@ python -m afas_declaraties.cli slackd
 python -m afas_declaraties.cli override 2026-08-31 office --actor caleb
 # verdicts: office | home | absent.  `submit` is LIVE when DRY_RUN=false.
 
+# Business trips by the km (claimed only with TRIPS_ENABLED=true and TRIP_PAGE_PATH set)
+python -m afas_declaraties.cli trip add 2026-08-31 42.5 --purpose <PLACEHOLDER> \
+  --from <PLACEHOLDER> --to <PLACEHOLDER> [--transport 11]
+python -m afas_declaraties.cli trip list [--period 2026-08]
+python -m afas_declaraties.cli trip remove <ID>
+
 # Container. Target arch is arm64 (the cloud tier is arm64 nodes).
 docker buildx bake --set '*.platform=linux/arm64,linux/amd64'
 docker build -t afas-declaraties:local .
