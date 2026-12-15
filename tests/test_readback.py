@@ -271,6 +271,44 @@ def test_a_pager_that_renders_after_the_rows_is_not_the_end_of_the_list(caplog):
     assert "on 2 page(s)" in caplog.text
 
 
+class StuckBackPager(FakePager):
+    def is_enabled(self):
+        return self.page.position[self.index] > 0
+
+    def click(self, timeout=None):
+        pass
+
+
+class StuckBackPage(FakePage):
+    def get_by_role(self, role, name):
+        pagers = super().get_by_role(role, name)
+        if pagers.step == -1:
+            pagers.nth = lambda index: StuckBackPager(self, index, -1)
+        return pagers
+
+
+def test_a_read_leaves_every_grid_on_its_first_page():
+    """From a page InSite reopens a grid on, its Vorige does nothing, so the next read
+    in the session would have no way back to the start."""
+    main_grid = [
+        row("maandag", "13-07-2026", "Akkoord", "Woon-werk"),
+        row("maandag", "20-07-2026", "Akkoord", "Woon-werk"),
+    ]
+    page = FakePage(main_grid)
+    read_lines(page, "host", "/claims")
+    assert page.position == [0]
+
+
+def test_a_read_that_cannot_page_back_still_returns_its_lines(caplog):
+    main_grid = [
+        row("maandag", "13-07-2026", "Akkoord", "Woon-werk"),
+        row("maandag", "20-07-2026", "Akkoord", "Woon-werk"),
+    ]
+    lines = read_lines(StuckBackPage(main_grid), "host", "/claims")
+    assert {line.day for line in lines} == {date(2026, 7, 13), date(2026, 7, 20)}
+    assert "could not page the claim list back" in caplog.text
+
+
 def test_a_page_that_never_stops_changing_is_a_failed_read():
     page = RestlessPage([row("maandag", "13-07-2026", "Akkoord", "Woon-werk")])
     with pytest.raises(PortalChanged, match="never stopped changing"):

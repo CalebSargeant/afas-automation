@@ -210,6 +210,11 @@ def read_lines(page: Page, host: str, path: str) -> list[FiledLine]:
                 back,
                 dict(sorted(kinds.items())),
             )
+            # InSite reopens the grid where this leaves it, and from a reopened page Vorige does nothing.
+            try:
+                _rewind(page, text)
+            except PortalChanged:
+                logger.warning("readback: could not page the claim list back to its start")
             return lines
         text = _turn_page(page, live[0], text, NEXT_PAGE)
 
