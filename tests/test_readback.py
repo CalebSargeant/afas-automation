@@ -14,7 +14,7 @@ from afas_declaraties.readback import FiledLine, complete, parse_lines, position
 HEADER = "\n\t\n".join(
     [
         "Dag",
-        "Datum boeking",
+        "Boekingsdatum",
         "Datum",
         "Status",
         "Soort declaratie",

@@ -41,7 +41,7 @@ PAGER_POLLS = 10
 #: Polls in a row without a change before a page with no clickable pager is the end.
 END_POLLS = 3
 
-_HEADER = "Datum boeking\tDatum\tStatus\tSoort declaratie"
+_HEADER = "Boekingsdatum\tDatum\tStatus\tSoort declaratie"
 _ROW = re.compile(r"(maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\t")
 _DATE = re.compile(r"\d{2}-\d{2}-\d{4}")
 
@@ -99,7 +99,7 @@ def _grid_lines(grid: str) -> list[FiledLine]:
 def parse_lines(text: str) -> list[FiledLine]:
     """Lines from one rendered page of the claim list.
 
-    Columns: Dag, Datum boeking, Datum, Status, Soort declaratie, and more. An open
+    Columns: Dag, Boekingsdatum, Datum, Status, Soort declaratie, and more. An open
     draft shows in its own grid and again in the main one, so a line counts once per
     page unless one grid really holds it twice.
     """

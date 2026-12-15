@@ -286,7 +286,9 @@ def verify_row(row: dict[str, str | None], line: ClaimLine) -> None:
     between a claim landing in the right payroll month and silently landing in
     the wrong one, with no error shown anywhere.
     """
-    actual_date = row.get("Datum boeking")
+    # The claim list now calls this field Boekingsdatum. Unconfirmed: the row dialog label;
+    # check it on the next live run and drop the Datum boeking fallback if it is renamed too.
+    actual_date = row.get("Boekingsdatum", row.get("Datum boeking"))
     if actual_date != line.dutch_date:
         raise InSiteError(f"date mismatch: form has {actual_date!r}, expected {line.dutch_date!r}")
 
