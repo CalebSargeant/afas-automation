@@ -309,6 +309,36 @@ def test_a_read_that_cannot_page_back_still_returns_its_lines(caplog):
     assert "could not page the claim list back" in caplog.text
 
 
+def test_a_stuck_rewind_does_not_let_the_next_read_through():
+    main_grid = [
+        row("maandag", "13-07-2026", "Akkoord", "Woon-werk"),
+        row("maandag", "20-07-2026", "Akkoord", "Woon-werk"),
+    ]
+    page = StuckBackPage(main_grid)
+    read_lines(page, "host", "/claims")
+    with pytest.raises(PortalChanged):
+        read_lines(page, "host", "/claims")
+
+
+def test_a_playwright_error_while_paging_back_still_returns_the_lines(monkeypatch):
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+    from afas_declaraties import readback
+
+    real, calls = readback._rewind, []
+
+    def flaky(page, text):
+        calls.append(1)
+        if len(calls) > 1:
+            raise PlaywrightTimeout("pager click timed out")
+        return real(page, text)
+
+    monkeypatch.setattr(readback, "_rewind", flaky)
+    main_grid = [row("maandag", "13-07-2026", "Akkoord", "Woon-werk")]
+    lines = read_lines(FakePage(main_grid), "host", "/claims")
+    assert {line.day for line in lines} == {date(2026, 7, 13)}
+
+
 def test_a_page_that_never_stops_changing_is_a_failed_read():
     page = RestlessPage([row("maandag", "13-07-2026", "Akkoord", "Woon-werk")])
     with pytest.raises(PortalChanged, match="never stopped changing"):
