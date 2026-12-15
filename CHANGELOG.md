@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v1.9.0 (2026-12-15)
+
+### Bug Fixes
+
+- **ahead**: Say a drafted mismatch is still on the AFAS draft; mark a failed build failed
+  ([#56](https://github.com/CalebSargeant/afas-automation/pull/56),
+  [`ac29f1a`](https://github.com/CalebSargeant/afas-automation/commit/ac29f1a2a261cd6557be22e7aa877d1edc9c4e3f))
+
+### Documentation
+
+- Describe claiming a month ahead ([#56](https://github.com/CalebSargeant/afas-automation/pull/56),
+  [`ac29f1a`](https://github.com/CalebSargeant/afas-automation/commit/ac29f1a2a261cd6557be22e7aa877d1edc9c4e3f))
+
+- List the ahead command in the architecture table
+  ([#56](https://github.com/CalebSargeant/afas-automation/pull/56),
+  [`ac29f1a`](https://github.com/CalebSargeant/afas-automation/commit/ac29f1a2a261cd6557be22e7aa877d1edc9c4e3f))
+
+### Features
+
+- Claim the rest of a month ahead from Slack
+  ([#56](https://github.com/CalebSargeant/afas-automation/pull/56),
+  [`ac29f1a`](https://github.com/CalebSargeant/afas-automation/commit/ac29f1a2a261cd6557be22e7aa877d1edc9c4e3f))
+
+- **chart**: Add BOOKING_WEEKDAYS and the ahead job
+  ([#56](https://github.com/CalebSargeant/afas-automation/pull/56),
+  [`ac29f1a`](https://github.com/CalebSargeant/afas-automation/commit/ac29f1a2a261cd6557be22e7aa877d1edc9c4e3f))
+
+### Testing
+
+- **ahead**: Count only day claims now that a trip is a claim type
+  ([#56](https://github.com/CalebSargeant/afas-automation/pull/56),
+  [`ac29f1a`](https://github.com/CalebSargeant/afas-automation/commit/ac29f1a2a261cd6557be22e7aa877d1edc9c4e3f))
+
+
 ## v1.8.0 (2026-12-15)
 
 ### Bug Fixes
