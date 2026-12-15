@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v1.7.3 (2026-12-15)
+
+### Bug Fixes
+
+- **readback**: A failed trailing rewind never discards a completed read
+  ([#58](https://github.com/CalebSargeant/afas-automation/pull/58),
+  [`3a31eeb`](https://github.com/CalebSargeant/afas-automation/commit/3a31eebdf536f19f12503f00580845e994cf11b3))
+
+- **readback**: Leave the claim list on its first page after reading it
+  ([#58](https://github.com/CalebSargeant/afas-automation/pull/58),
+  [`3a31eeb`](https://github.com/CalebSargeant/afas-automation/commit/3a31eebdf536f19f12503f00580845e994cf11b3))
+
+
 ## v1.7.2 (2026-12-15)
 
 ### Bug Fixes
