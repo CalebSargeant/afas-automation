@@ -59,6 +59,14 @@ data:
   TAX_INTAKE_URL: {{ . | quote }}
   {{- end }}
   TAX_INTAKE_ITEM: {{ .Values.config.taxIntakeItem | quote }}
+  # "false" unless trip claims were switched on deliberately. DRY_RUN still applies.
+  TRIPS_ENABLED: {{ .Values.config.tripsEnabled | toString | lower | quote }}
+  {{- with .Values.config.tripPagePath }}
+  TRIP_PAGE_PATH: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.tripTransport }}
+  TRIP_TRANSPORT: {{ . | quote }}
+  {{- end }}
   {{- range $key, $value := .Values.config.extra }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

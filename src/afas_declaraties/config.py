@@ -86,6 +86,14 @@ class Config:
     tax_intake_token: str = ""
     tax_intake_item: str = "jaaropgaaf-afas"
 
+    #: Business trips by the kilometre. Off unless switched on, and DRY_RUN still
+    #: applies. On that form Aanmaken files the claim: there is no draft.
+    trips_enabled: bool = False
+    #: The whole path of the business-kilometre form, employer-chosen.
+    trip_page: str = ""
+    #: The transport type `trip add` records when it is not given, an AFAS code.
+    trip_transport: str = ""
+
     @classmethod
     def from_env(cls) -> Config:
         dry_run = _bool("DRY_RUN", True)
@@ -151,6 +159,9 @@ class Config:
             tax_intake_url=os.environ.get("TAX_INTAKE_URL", "").strip(),
             tax_intake_token=os.environ.get("TAX_INTAKE_TOKEN", "").strip(),
             tax_intake_item=os.environ.get("TAX_INTAKE_ITEM", "").strip() or "jaaropgaaf-afas",
+            trips_enabled=_bool("TRIPS_ENABLED", False),
+            trip_page=os.environ.get("TRIP_PAGE_PATH", "").strip(),
+            trip_transport=os.environ.get("TRIP_TRANSPORT", "").strip(),
         )
 
     def require_slack(self) -> None:

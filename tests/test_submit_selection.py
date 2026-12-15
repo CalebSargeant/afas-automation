@@ -113,6 +113,7 @@ def cfg():
         op_item="item",
         op_vault="vault",
         dry_run=False,
+        trips_enabled=False,
         slack_bot_token="",
         slack_channel="",
         approver_ids=frozenset(),

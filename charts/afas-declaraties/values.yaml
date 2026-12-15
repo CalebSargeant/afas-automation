@@ -146,6 +146,19 @@ config:
   taxIntakeUrl: ""
   taxIntakeItem: jaaropgaaf-afas
 
+  # Business trips claimed by the kilometre, recorded with `cli trip add`. Off
+  # until switched on, and DRY_RUN still applies. On that form Aanmaken files the
+  # claim with no draft first, so build only rehearses each trip and posts the
+  # card, and submit clicks Aanmaken after the approval. tripPagePath is the
+  # form's whole path, employer-chosen like the other page slugs, so it normally
+  # arrives from the vault as TRIP_PAGE_PATH; build refuses to run with trips on
+  # and no path. tripTransport is the AFAS transport code `trip add` records when
+  # none is given (11 petrol, 12 diesel, 13 hybrid, 14 electric, 15 other, 21
+  # motorbike).
+  tripsEnabled: false
+  tripPagePath: ""
+  tripTransport: ""
+
   # Free-form extra ConfigMap keys: KEY: value, rendered verbatim.
   extra: {}
 

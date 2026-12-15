@@ -139,6 +139,19 @@ file and then fail to hand it on.
 
 {{/*
 ---------------------------------------------------------------------------
+Trips.
+
+With trips on and no form path, build refuses to run every morning, and that
+stops the commute and home claims as well.
+--------------------------------------------------------------------------- */}}
+{{- if eq (.Values.config.tripsEnabled | toString | lower) "true" }}
+{{- if not (or .Values.config.tripPagePath $opaqueSecret (has "TRIP_PAGE_PATH" $declared)) }}
+{{- fail "config.tripsEnabled is true but nothing supplies TRIP_PAGE_PATH. build refuses to run without it, which stops the commute and home claims too. Add TRIP_PAGE_PATH to externalSecret.data, pointing at the vault entry, or set config.tripsEnabled back to false." }}
+{{- end }}
+{{- end }}
+
+{{/*
+---------------------------------------------------------------------------
 Claim ahead.
 
 Without the booking weekdays there is no pattern to plan a month from, and every

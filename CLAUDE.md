@@ -5,7 +5,7 @@ from the Outlook Web calendar, keeps a claim ledger in Postgres, then drives the
 AFAS InSite *verzameldeclaratie* form with Playwright to file the monthly
 travel/WFH claim. Approvals and corrections happen in Slack over Socket Mode.
 Package `src/afas_declaraties/`, entrypoint
-`python -m afas_declaraties.cli <classify|digest|build|submit|jaaropgaaf|slackd|override|ahead>`.
+`python -m afas_declaraties.cli <classify|digest|build|submit|jaaropgaaf|slackd|override|trip|ahead>`.
 Ships as `ghcr.io/calebsargeant/afas-declaraties` (arm64) and deploys via the
 in-repo Helm chart at `charts/afas-declaraties/`.
 
@@ -15,7 +15,8 @@ See @.claude/QUICK_START.md. Tests are `python -m pytest`; `test_classify.py` an
 is LIVE: it clicks the irreversible *Declaratie insturen* action whenever
 `DRY_RUN=false`, gated by a Slack approval from an allow-listed user and a
 `lines_digest` re-derived from the ledger. That click files real claims on the
-live portal.
+live portal. On the business-trip form *Aanmaken* itself files the claim (no
+draft), so `submit` clicks it, never `build`.
 
 ## Architecture
 @.claude/ARCHITECTURE_MAP.md

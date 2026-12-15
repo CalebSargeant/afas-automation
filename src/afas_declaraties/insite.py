@@ -1,7 +1,8 @@
-"""Driving the AFAS InSite verzameldeclaratie forms.
+"""Driving the AFAS InSite declaration forms.
 
-Both claim types use the same form, differing only by page slug. One row per
-day: booking date, year, period and a count.
+Commute and home use the same verzameldeclaratie form, differing only by page
+slug. One row per day: booking date, year, period and a count. Business trips
+use a form of their own, one trip per declaration; see :func:`fill_trip`.
 
 Three things about this form drove the design, all established by driving the
 real thing:
@@ -182,14 +183,15 @@ def set_text_field(
     *,
     attempts: int = 3,
     same: Callable[[str, str], bool] = operator.eq,
+    element: str = "input",
 ) -> None:
-    """Set a date/number field and confirm the value stuck.
+    """Set a date/number/text field and confirm the value stuck.
 
     InSite performs async server round-trips that silently discard a value
     typed a moment earlier. Writing without reading back is how a row ends up
     filed with yesterday's date and no error anywhere.
     """
-    selector = f"#Window_{window}_{TABLE}_{code} input"
+    selector = f"#Window_{window}_{TABLE}_{code} {element}"
     for attempt in range(attempts):
         try:
             field = page.locator(selector).first
@@ -286,7 +288,9 @@ def verify_row(row: dict[str, str | None], line: ClaimLine) -> None:
     between a claim landing in the right payroll month and silently landing in
     the wrong one, with no error shown anywhere.
     """
-    actual_date = row.get("Datum boeking")
+    # The claim list now calls this field Boekingsdatum. Unconfirmed: the row dialog label;
+    # check it on the next live run and drop the Datum boeking fallback if it is renamed too.
+    actual_date = row.get("Boekingsdatum", row.get("Datum boeking"))
     if actual_date != line.dutch_date:
         raise InSiteError(f"date mismatch: form has {actual_date!r}, expected {line.dutch_date!r}")
 
@@ -304,6 +308,152 @@ def verify_row(row: dict[str, str | None], line: ClaimLine) -> None:
     actual_qty = row.get("Aantal")
     if not same_quantity(actual_qty, line.quantity):
         raise InSiteError(f"quantity mismatch: form has {actual_qty!r}, expected {line.quantity!r}")
+
+
+# ---------------------------------------------------------------------------
+# The business-kilometre form.
+#
+# One trip per declaration, entered on the page itself (Window_0), and no draft:
+# the form's only button, Aanmaken, sends the claim straight to the manager. So
+# here Aanmaken is the irreversible click, and it waits for a Slack approval the
+# way Declaratie insturen does for the other two. The predefined places (LoFr,
+# LoTo), the return switch (KmRt), favourites and attachments are left as the
+# form has them; the addresses are typed.
+# ---------------------------------------------------------------------------
+
+TRIP_WINDOW = 0
+TRIP_DATE, TRIP_TRANSPORT, TRIP_FROM, TRIP_TO = "Date", "ViTr", "KmFr", "KmTo"
+TRIP_ROUTE_KM, TRIP_NOTE = "KmCa", "Re"
+#: The page's Aanmaken. On this form it files the claim.
+SEND_TRIP_ID = CREATE_DRAFT_ID
+SEND_TRIP_LABEL = "Aanmaken"
+ROUTE_POLLS = 8
+
+#: Text of a control, including what its shadow root renders.
+_TEXT_JS = "el => [el, el.shadowRoot].filter(Boolean).map(n => n.textContent || '').join(' ')"
+
+
+@dataclass(frozen=True)
+class TripLine(ClaimLine):
+    """One business trip. ``quantity`` is its kilometres, in the form's notation."""
+
+    transport: str = ""
+    origin: str = ""
+    destination: str = ""
+    purpose: str = ""
+
+
+def _value(page: Page, code: str, element: str = "input") -> str:
+    selector = f"#Window_{TRIP_WINDOW}_{TABLE}_{code} {element}"
+    try:
+        return page.locator(selector).first.input_value(timeout=10_000)
+    except Exception as exc:  # noqa: BLE001
+        raise PortalChanged(f"field {code} not readable at {selector}") from exc
+
+
+def read_trip(page: Page) -> dict[str, str | None]:
+    """What the business-kilometre form holds, field by field."""
+    host = f"#Window_{TRIP_WINDOW}_{TABLE}_{TRIP_TRANSPORT}_typeahead-base"
+    return {
+        "date": _value(page, TRIP_DATE),
+        "transport": page.locator(host).first.get_attribute("value"),
+        "from": _value(page, TRIP_FROM),
+        "to": _value(page, TRIP_TO),
+        "km": _value(page, "Qu"),
+        "purpose": _value(page, TRIP_NOTE, "textarea"),
+    }
+
+
+def verify_trip(row: dict[str, str | None], line: TripLine) -> None:
+    """Assert the form holds exactly the approved trip. The kilometres are the money."""
+    expected = {
+        "date": line.dutch_date,
+        "transport": line.transport,
+        "from": line.origin,
+        "to": line.destination,
+        "purpose": line.purpose,
+    }
+    for name, want in expected.items():
+        if row.get(name) != want:
+            raise InSiteError(
+                f"trip {name} mismatch: form has {row.get(name)!r}, expected {want!r}"
+            )
+    if not same_quantity(row.get("km"), line.quantity):
+        raise InSiteError(
+            f"trip km mismatch: form has {row.get('km')!r}, expected {line.quantity!r}. "
+            "Filing this would claim another distance than the one approved."
+        )
+
+
+def _route(page: Page) -> str | None:
+    try:
+        return _value(page, TRIP_ROUTE_KM)
+    except PortalChanged:
+        logger.warning("insite: the route distance is not readable")
+        return None
+
+
+def _route_km(page: Page, before: str | None) -> str:
+    """AFAS's distance for the route, once it has worked it out. Shown, never filed.
+
+    Waited for because working it out also rewrites Aantal, which is set after it.
+    """
+    last = before
+    for _ in range(ROUTE_POLLS):
+        page.wait_for_timeout(1_500)
+        now = _route(page)
+        if now is None or (now != before and now == last):
+            return now or ""
+        last = now
+    return last or ""
+
+
+def _send_button(page: Page):
+    """Aanmaken, by id, and it must say so: on this form it files the claim."""
+    button = page.locator("#" + SEND_TRIP_ID)
+    try:
+        count = button.count()
+        text = button.first.evaluate(_TEXT_JS) if count == 1 else ""
+    except Exception as exc:  # noqa: BLE001
+        raise PortalChanged(f"could not read #{SEND_TRIP_ID}") from exc
+    if count != 1 or SEND_TRIP_LABEL not in text.split():
+        raise PortalChanged(
+            f"expected one {SEND_TRIP_LABEL!r} at #{SEND_TRIP_ID}, found {count} "
+            f"reading {' '.join(text.split())[:40]!r}. Refusing to click."
+        )
+    return button.first
+
+
+def fill_trip(page: Page, url: str, line: TripLine, *, dry_run: bool = True) -> str:
+    """Enter one trip and check every field. Returns AFAS's route distance, for the card.
+
+    With ``dry_run=False`` it clicks Aanmaken, which files the claim with the
+    manager. This form has no draft and no undo, so that needs an approval.
+    """
+    page.goto(url, wait_until="domcontentloaded", timeout=90_000)
+    page.wait_for_timeout(5_000)
+    set_text_field(page, TRIP_WINDOW, TRIP_DATE, line.dutch_date)
+    set_reference(page, TRIP_WINDOW, TRIP_TRANSPORT, line.transport)
+    before = _route(page)
+    set_text_field(page, TRIP_WINDOW, TRIP_FROM, line.origin)
+    set_text_field(page, TRIP_WINDOW, TRIP_TO, line.destination)
+    route = _route_km(page, before)
+    # After the route: working it out fills Aantal by itself, rounded up.
+    set_or_verify_quantity(page, TRIP_WINDOW, line.quantity)
+    set_text_field(page, TRIP_WINDOW, TRIP_NOTE, line.purpose, element="textarea")
+    page.wait_for_timeout(1_500)
+    verify_trip(read_trip(page), line)
+    button = _send_button(page)
+    logger.info(
+        "insite: trip ready date=%s km=%s route=%s", line.dutch_date, line.quantity, route or "?"
+    )
+    if dry_run:
+        logger.info("insite: DRY RUN -- trip entered and checked, %s not clicked", SEND_TRIP_LABEL)
+        return route
+    button.click()
+    page.wait_for_timeout(6_000)
+    logger.info("insite: trip sent to the manager")
+    return route
 
 
 def create_draft(page: Page, *, dry_run: bool = True) -> bool:

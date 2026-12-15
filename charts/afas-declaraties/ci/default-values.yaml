@@ -15,6 +15,9 @@ externalSecret:
     COMMUTE_PAGE_PATH: {key: example-afas-commute-page-path}
     HOME_PAGE_PATH: {key: example-afas-home-page-path}
     CLAIMS_PAGE_PATH: {key: example-afas-claims-page-path}
+    # Only required while config.tripsEnabled is true, which this file sets so
+    # the trip guard's happy path is rendered too.
+    TRIP_PAGE_PATH: {key: example-afas-trip-page-path}
     # Only required while config.calendarSource is "mcp", which this file
     # sets so the guard's happy path is rendered at least once.
     M365_TOKEN_JSON: {key: example-afas-m365-token-json}
@@ -34,6 +37,7 @@ config:
   # The browser-free calendar path. classify needs no Chromium with it, so
   # the job's browser flag is turned off below to match.
   calendarSource: mcp
+  tripsEnabled: true
   bookingWeekdays: "mon,thu"
   excludedDates: "2026-01-01,2026-04-27"
   extra:
