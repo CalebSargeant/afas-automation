@@ -21,7 +21,7 @@ from afas_declaraties.readback import (
 HEADER = "\n\t\n".join(
     [
         "Dag",
-        "Datum boeking",
+        "Boekingsdatum",
         "Datum",
         "Status",
         "Soort declaratie",
@@ -276,6 +276,74 @@ def test_a_pager_that_renders_after_the_rows_is_not_the_end_of_the_list(caplog):
     lines = read_lines(LatePagerPage(pages, pager_after=3), "host", "/claims")
     assert {line.day for line in lines} == {date(2026, 7, 13), date(2026, 7, 20)}
     assert "on 2 page(s)" in caplog.text
+
+
+class StuckBackPager(FakePager):
+    def is_enabled(self):
+        return self.page.position[self.index] > 0
+
+    def click(self, timeout=None):
+        pass
+
+
+class StuckBackPage(FakePage):
+    def get_by_role(self, role, name):
+        pagers = super().get_by_role(role, name)
+        if pagers.step == -1:
+            pagers.nth = lambda index: StuckBackPager(self, index, -1)
+        return pagers
+
+
+def test_a_read_leaves_every_grid_on_its_first_page():
+    """From a page InSite reopens a grid on, its Vorige does nothing, so the next read
+    in the session would have no way back to the start."""
+    main_grid = [
+        row("maandag", "13-07-2026", "Akkoord", "Woon-werk"),
+        row("maandag", "20-07-2026", "Akkoord", "Woon-werk"),
+    ]
+    page = FakePage(main_grid)
+    read_lines(page, "host", "/claims")
+    assert page.position == [0]
+
+
+def test_a_read_that_cannot_page_back_still_returns_its_lines(caplog):
+    main_grid = [
+        row("maandag", "13-07-2026", "Akkoord", "Woon-werk"),
+        row("maandag", "20-07-2026", "Akkoord", "Woon-werk"),
+    ]
+    lines = read_lines(StuckBackPage(main_grid), "host", "/claims")
+    assert {line.day for line in lines} == {date(2026, 7, 13), date(2026, 7, 20)}
+    assert "could not page the claim list back" in caplog.text
+
+
+def test_a_stuck_rewind_does_not_let_the_next_read_through():
+    main_grid = [
+        row("maandag", "13-07-2026", "Akkoord", "Woon-werk"),
+        row("maandag", "20-07-2026", "Akkoord", "Woon-werk"),
+    ]
+    page = StuckBackPage(main_grid)
+    read_lines(page, "host", "/claims")
+    with pytest.raises(PortalChanged):
+        read_lines(page, "host", "/claims")
+
+
+def test_a_playwright_error_while_paging_back_still_returns_the_lines(monkeypatch):
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+    from afas_declaraties import readback
+
+    real, calls = readback._rewind, []
+
+    def flaky(page, text):
+        calls.append(1)
+        if len(calls) > 1:
+            raise PlaywrightTimeout("pager click timed out")
+        return real(page, text)
+
+    monkeypatch.setattr(readback, "_rewind", flaky)
+    main_grid = [row("maandag", "13-07-2026", "Akkoord", "Woon-werk")]
+    lines = read_lines(FakePage(main_grid), "host", "/claims")
+    assert {line.day for line in lines} == {date(2026, 7, 13)}
 
 
 def test_a_page_that_never_stops_changing_is_a_failed_read():

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page
 
 from .config import ConfigError
@@ -42,7 +43,7 @@ PAGER_POLLS = 10
 #: Polls in a row without a change before a page with no clickable pager is the end.
 END_POLLS = 3
 
-_HEADER = "Datum boeking\tDatum\tStatus\tSoort declaratie"
+_HEADER = "Boekingsdatum\tDatum\tStatus\tSoort declaratie"
 _ROW = re.compile(r"(maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\t")
 _DATE = re.compile(r"\d{2}-\d{2}-\d{4}")
 
@@ -116,7 +117,7 @@ def _grid_lines(grid: str) -> list[FiledLine]:
 def parse_lines(text: str) -> list[FiledLine]:
     """Lines from one rendered page of the claim list.
 
-    Columns: Dag, Datum boeking, Datum, Status, Soort declaratie, and more. An open
+    Columns: Dag, Boekingsdatum, Datum, Status, Soort declaratie, and more. An open
     draft shows in its own grid and again in the main one, so a line counts once per
     page unless one grid really holds it twice.
     """
@@ -227,6 +228,14 @@ def read_lines(page: Page, host: str, path: str) -> list[FiledLine]:
                 back,
                 dict(sorted(kinds.items())),
             )
+            # InSite reopens the grid where this leaves it, and from a reopened page Vorige does nothing.
+            # Best effort, and it costs about 75 s on a long list. The read already succeeded, so
+            # neither a stuck pager nor a Playwright timeout may throw its lines away; the next
+            # read's own leading rewind still refuses to read a partial list.
+            try:
+                _rewind(page, text)
+            except (PortalChanged, PlaywrightError):
+                logger.warning("readback: could not page the claim list back to its start")
             return lines
         text = _turn_page(page, live[0], text, NEXT_PAGE)
 

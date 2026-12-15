@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v1.7.3 (2026-12-15)
+
+### Bug Fixes
+
+- **readback**: A failed trailing rewind never discards a completed read
+  ([#58](https://github.com/CalebSargeant/afas-automation/pull/58),
+  [`3a31eeb`](https://github.com/CalebSargeant/afas-automation/commit/3a31eebdf536f19f12503f00580845e994cf11b3))
+
+- **readback**: Leave the claim list on its first page after reading it
+  ([#58](https://github.com/CalebSargeant/afas-automation/pull/58),
+  [`3a31eeb`](https://github.com/CalebSargeant/afas-automation/commit/3a31eebdf536f19f12503f00580845e994cf11b3))
+
+
+## v1.7.2 (2026-12-15)
+
+### Bug Fixes
+
+- **readback**: Read the claim list now that AFAS calls the column Boekingsdatum
+  ([#57](https://github.com/CalebSargeant/afas-automation/pull/57),
+  [`4c3ac3f`](https://github.com/CalebSargeant/afas-automation/commit/4c3ac3fd71c482c290a380e8560f9ca310365ac5))
+
+### Chores
+
+- **deps**: Bump the python-version group across 1 directory with 4 updates
+  ([#53](https://github.com/CalebSargeant/afas-automation/pull/53),
+  [`5de9156`](https://github.com/CalebSargeant/afas-automation/commit/5de91566522203f5efb8a76ec9aa095e4bcbcb73))
+
+### Documentation
+
+- **insite**: Mark the row dialog label as unconfirmed
+  ([#57](https://github.com/CalebSargeant/afas-automation/pull/57),
+  [`4c3ac3f`](https://github.com/CalebSargeant/afas-automation/commit/4c3ac3fd71c482c290a380e8560f9ca310365ac5))
+
+
 ## v1.7.1 (2026-12-14)
 
 ### Bug Fixes
