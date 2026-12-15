@@ -21,7 +21,14 @@ import pytest
 from afas_declaraties import cli, slackd, store
 from afas_declaraties.classify import ClassifierConfig, ahead_mismatch, classify_day, plan_ahead
 from afas_declaraties.config import Config, ConfigError
-from afas_declaraties.models import CalendarEvent, ClaimType, DayClassification, Reason, Verdict
+from afas_declaraties.models import (
+    DAY_CLAIMS,
+    CalendarEvent,
+    ClaimType,
+    DayClassification,
+    Reason,
+    Verdict,
+)
 from afas_declaraties.readback import FiledLine
 from afas_declaraties.slack_blocks import (
     AHEAD,
@@ -269,6 +276,7 @@ def cfg():
         op_item="item",
         op_vault="vault",
         dry_run=False,
+        trips_enabled=False,
         slack_bot_token="",
         slack_channel="C1",
         approver_ids=frozenset(),
@@ -349,7 +357,7 @@ def test_the_rest_of_a_month_is_planned_from_the_pattern_and_built(conn, cfg, mo
     assert days[TUE]["claim_type"] is None, "a day already decided stays as it is"
     assert "Left until they have passed: 23-12-2026, 24-12-2026, 25-12-2026" in portal.said[0]
 
-    commute, home = (store.get_submission(conn, 2026, 12, ct) for ct in ClaimType)
+    commute, home = (store.get_submission(conn, 2026, 12, ct) for ct in DAY_CLAIMS)
     assert (commute["state"], commute["line_count"]) == ("awaiting_approval", 6)
     assert (home["state"], home["line_count"]) == ("awaiting_approval", 5)
     titles = [blocks[0]["text"]["text"] for blocks in portal.cards]
