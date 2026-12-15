@@ -20,7 +20,7 @@
 | Slack blocks | `src/afas_declaraties/slack_blocks.py` | `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. |
 | Slack daemon | `src/afas_declaraties/slackd.py` | Socket Mode app and the `/tmp/healthy` heartbeat. |
 | Jaaropgaaf | `src/afas_declaraties/documents.py` | Picks the year's jaaropgaaf link, fetches it over the signed-in context and posts it to the tax pack. `pick()` is pure. |
-| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`. |
+| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`, `ahead`. |
 | Recon tooling | `scripts/` | `bootstrap_session.py`, `explore_insite.py`. Dev only. |
 | Chart | `charts/afas-declaraties/` | In-repo Helm chart, released with the image. |
 
