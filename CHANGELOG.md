@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v1.8.0 (2026-12-15)
+
+### Bug Fixes
+
+- A trip beside one already filed on its date is no longer in conflict
+  ([#55](https://github.com/CalebSargeant/afas-automation/pull/55),
+  [`dd0f5c5`](https://github.com/CalebSargeant/afas-automation/commit/dd0f5c54b9f215d90cfb76b3c12b3d653dd705e0))
+
+### Documentation
+
+- Describe trip claims and what the code assumes about their form
+  ([#55](https://github.com/CalebSargeant/afas-automation/pull/55),
+  [`dd0f5c5`](https://github.com/CalebSargeant/afas-automation/commit/dd0f5c54b9f215d90cfb76b3c12b3d653dd705e0))
+
+### Features
+
+- Add a trip from Slack ([#55](https://github.com/CalebSargeant/afas-automation/pull/55),
+  [`dd0f5c5`](https://github.com/CalebSargeant/afas-automation/commit/dd0f5c54b9f215d90cfb76b3c12b3d653dd705e0))
+
+- Claim business trips by the kilometre
+  ([#55](https://github.com/CalebSargeant/afas-automation/pull/55),
+  [`dd0f5c5`](https://github.com/CalebSargeant/afas-automation/commit/dd0f5c54b9f215d90cfb76b3c12b3d653dd705e0))
+
+- **chart**: Add the trip settings and refuse trips without a form path
+  ([#55](https://github.com/CalebSargeant/afas-automation/pull/55),
+  [`dd0f5c5`](https://github.com/CalebSargeant/afas-automation/commit/dd0f5c54b9f215d90cfb76b3c12b3d653dd705e0))
+
+### Testing
+
+- **readback**: Read trips under the renamed Boekingsdatum header
+  ([#55](https://github.com/CalebSargeant/afas-automation/pull/55),
+  [`dd0f5c5`](https://github.com/CalebSargeant/afas-automation/commit/dd0f5c54b9f215d90cfb76b3c12b3d653dd705e0))
+
+
 ## v1.7.3 (2026-12-15)
 
 ### Bug Fixes
