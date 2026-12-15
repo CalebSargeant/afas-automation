@@ -18,6 +18,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page
 
 from .config import ConfigError
@@ -210,6 +211,14 @@ def read_lines(page: Page, host: str, path: str) -> list[FiledLine]:
                 back,
                 dict(sorted(kinds.items())),
             )
+            # InSite reopens the grid where this leaves it, and from a reopened page Vorige does nothing.
+            # Best effort, and it costs about 75 s on a long list. The read already succeeded, so
+            # neither a stuck pager nor a Playwright timeout may throw its lines away; the next
+            # read's own leading rewind still refuses to read a partial list.
+            try:
+                _rewind(page, text)
+            except (PortalChanged, PlaywrightError):
+                logger.warning("readback: could not page the claim list back to its start")
             return lines
         text = _turn_page(page, live[0], text, NEXT_PAGE)
 
