@@ -112,6 +112,13 @@ def test_verify_row_accepts_a_correct_row():
     )
 
 
+def test_verify_row_reads_the_renamed_date_field():
+    line = ClaimLine(date(2026, 8, 13))
+    verify_row(
+        {"Boekingsdatum": "13-08-2026", "Jaar": "2026", "ref:Periode": "8", "Aantal": "1,00"}, line
+    )
+
+
 def test_verify_row_reads_1_and_1_00_as_the_same_count():
     """The woon-werk form holds 1,00 and the thuiswerk form holds 1."""
     line = ClaimLine(date(2026, 8, 13))
