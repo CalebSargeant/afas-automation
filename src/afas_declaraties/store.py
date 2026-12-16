@@ -18,6 +18,7 @@ import calendar
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
@@ -163,9 +164,23 @@ CREATE TABLE IF NOT EXISTS ahead_request (
 BROWSER_LOCK_ID = 0x_AFA5_DEC1
 
 
+#: Seconds to wait before each new try when a connect fails. The path to the database
+#: drops the odd new connection, and a job that dies on one misses its whole run.
+CONNECT_RETRY_PAUSES = (5, 15)
+
+
 @contextmanager
 def connect(dsn: str) -> Iterator[psycopg.Connection]:
-    with psycopg.connect(dsn, row_factory=dict_row, autocommit=False) as conn:
+    for pause in (*CONNECT_RETRY_PAUSES, None):
+        try:
+            conn = psycopg.connect(dsn, row_factory=dict_row, autocommit=False)
+            break
+        except psycopg.OperationalError as exc:
+            if pause is None:
+                raise
+            logger.warning("store: connect failed, retrying in %ss: %s", pause, exc)
+            time.sleep(pause)
+    with conn:
         yield conn
 
 
