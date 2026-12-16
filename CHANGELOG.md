@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.9.1 (2026-12-16)
+
+### Bug Fixes
+
+- **store**: Retry a dropped connect before giving up
+  ([#59](https://github.com/CalebSargeant/afas-automation/pull/59),
+  [`29797c9`](https://github.com/CalebSargeant/afas-automation/commit/29797c9375da4d24f4a3ca347b2ba91f00400289))
+
+
 ## v1.9.0 (2026-12-15)
 
 ### Bug Fixes
