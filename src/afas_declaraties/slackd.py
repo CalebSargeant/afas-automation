@@ -16,7 +16,7 @@ import logging
 import time
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
@@ -385,13 +385,19 @@ def build_app(cfg: Config) -> App:
     return app
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def fetch_slack_file(token: str, file: dict) -> bytes:
     """A file someone attached in a modal. Needs the bot's files:read scope."""
     url = file.get("url_private_download") or file.get("url_private") or ""
     if not url.startswith("https://files.slack.com/"):
         raise ValueError("the file is not on files.slack.com")
     req = Request(url, headers={"Authorization": f"Bearer {token}"})
-    with urlopen(req, timeout=30) as resp:  # noqa: S310 - fixed https host above
+    # No redirects: urllib would send the bot token on to wherever one points.
+    with build_opener(_NoRedirect).open(req, timeout=30) as resp:
         data = resp.read(RECEIPT_MAX_BYTES + 1)
     if len(data) > RECEIPT_MAX_BYTES:
         raise ValueError("the file is larger than 10 MB")

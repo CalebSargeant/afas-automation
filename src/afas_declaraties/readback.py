@@ -89,7 +89,7 @@ def _claim_type(soort: str) -> ClaimType | None:
 def _grid_lines(grid: str) -> list[FiledLine]:
     """A row that cannot be read raises: skipping it would under-report what is filed.
 
-    A trip line's date is taken from Datum, the field its form fills, falling back
+    A trip or parking line's date is taken from Datum, the field its form fills, falling back
     to Boekingsdatum, and its kilometres from Aantal, found by name in the header.
     A trip without them matches no trip, which stops trips and nothing else.
     """
@@ -106,8 +106,10 @@ def _grid_lines(grid: str) -> list[FiledLine]:
         cells = [cell.strip() for cell in row.split("\t")]
         try:
             kind, booked, quantity = _claim_type(cells[4]), cells[1], None
-            if kind is ClaimType.TRIP:
+            if kind in (ClaimType.TRIP, ClaimType.PARKING):
+                # These forms fill Datum; Boekingsdatum is the day it was filed.
                 booked = cells[2] if _DATE.fullmatch(cells[2]) else cells[1]
+            if kind is ClaimType.TRIP:
                 quantity = cells[amount] if amount is not None and amount < len(cells) else None
             day = datetime.strptime(booked, "%d-%m-%Y").date()
             lines.append(FiledLine(day, cells[3], kind, quantity))

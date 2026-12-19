@@ -129,6 +129,11 @@ def conn():
         c.commit()
         store.ensure_schema(c)
         yield c
+        # Filed receipts count as filed days, which other suites' claim lists lack.
+        c.rollback()
+        with c.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS receipt")
+        c.commit()
 
 
 @pytest.fixture
