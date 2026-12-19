@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v1.10.0 (2026-12-19)
+
+### Bug Fixes
+
+- Keep the query on followed explore links
+  ([#63](https://github.com/CalebSargeant/afas-automation/pull/63),
+  [`6beb6d8`](https://github.com/CalebSargeant/afas-automation/commit/6beb6d863b62c6e32e0a583292517f9eea74eb0c))
+
+- Log the explored page with its query
+  ([#63](https://github.com/CalebSargeant/afas-automation/pull/63),
+  [`6beb6d8`](https://github.com/CalebSargeant/afas-automation/commit/6beb6d863b62c6e32e0a583292517f9eea74eb0c))
+
+### Features
+
+- Add read-only explore command and chart job
+  ([#63](https://github.com/CalebSargeant/afas-automation/pull/63),
+  [`6beb6d8`](https://github.com/CalebSargeant/afas-automation/commit/6beb6d863b62c6e32e0a583292517f9eea74eb0c))
+
+
 ## v1.9.1 (2026-12-16)
 
 ### Bug Fixes
