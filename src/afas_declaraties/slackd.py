@@ -370,10 +370,18 @@ def build_app(cfg: Config) -> App:
             )
             return
         name = file.get("name") or f"receipt.{file.get('filetype') or 'jpg'}"
-        with store.connect(cfg.database_url) as conn:
-            receipt_id = store.add_receipt(
-                conn, actor=user, file_name=name, file_data=data, **receipt
+        try:
+            with store.connect(cfg.database_url) as conn:
+                receipt_id = store.add_receipt(
+                    conn, actor=user, file_name=name, file_data=data, **receipt
+                )
+        except Exception as exc:  # noqa: BLE001 - the modal is closed, so say so here
+            logger.exception("slackd: receipt not recorded")
+            client.chat_postMessage(
+                channel=cfg.slack_channel,
+                text=f":warning: Receipt not recorded, please add it again: {type(exc).__name__}",
             )
+            return
         amount = f"{receipt['amount']:.2f}".replace(".", ",")
         client.chat_postMessage(
             channel=cfg.slack_channel,
@@ -420,6 +428,9 @@ def run(cfg: Config) -> None:
     running while Slack has stopped talking to it stops writing the file and
     gets restarted, which is the case the probe exists for.
     """
+    # Handlers write tables a new release adds before any job has created them.
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
     app = build_app(cfg)
     handler = SocketModeHandler(app, cfg.slack_app_token)
     logger.info("slackd: connecting (dry_run=%s, approvers=%d)", cfg.dry_run, len(cfg.approver_ids))
