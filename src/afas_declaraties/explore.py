@@ -7,7 +7,7 @@ clicks; ``summary()`` drops every field value so a dump is safe to log.
 
 from __future__ import annotations
 
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 # Walks light DOM and open shadow roots together, so a control rendered inside
 # <afas-text-input> is reported with the id its shadow <input> actually carries.
@@ -81,6 +81,11 @@ JS_DUMP = r"""
 """
 
 
+def _local(url: str) -> str:
+    """Path and query: InSite addresses many pages by query."""
+    return urlunparse(urlparse(url)._replace(scheme="", netloc="", fragment=""))
+
+
 def summary(data: dict, host: str) -> dict:
     """The dump without values: what a selector needs, nothing a form holds."""
     return {
@@ -88,7 +93,7 @@ def summary(data: dict, host: str) -> dict:
         "title": data.get("title", ""),
         "links": sorted(
             {
-                (urlparse(link["href"]).path, link["text"])
+                (_local(link["href"]), link["text"])
                 for link in data["links"]
                 if urlparse(link["href"]).hostname == host
             }

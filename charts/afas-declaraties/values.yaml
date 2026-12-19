@@ -441,6 +441,7 @@ jobs:
   # left out, and clicks nothing: how a new InSite form is mapped from a network
   # the sign-in is allowed from. Turn it on with a schedule a few minutes out,
   # read the log, turn it off. It signs in: give it the same nodeSelector.
+  # Paths and links to follow go in args: [explore, <PATH>, --follow, <REGEX>].
   explore:
     enabled: false
     schedule: "0 12 1 1 *"

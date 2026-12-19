@@ -6,7 +6,7 @@ def test_summary_keeps_selectors_and_drops_values():
         "url": "https://portal.example/claims?x=1",
         "title": "Claims",
         "links": [
-            {"href": "https://portal.example/form", "text": "Form"},
+            {"href": "https://portal.example/form?id=3#top", "text": "Form"},
             {"href": "https://elsewhere.example/x", "text": "Other"},
         ],
         "actions": [{"id": "Window_0_Actions_Save", "text": "Save"}],
@@ -18,7 +18,7 @@ def test_summary_keeps_selectors_and_drops_values():
     }
     out = summary(data, "portal.example")
     assert out["url"] == "/claims"
-    assert out["links"] == [("/form", "Form")]
+    assert out["links"] == [("/form?id=3", "Form")]
     assert out["references"] == [("Window_0_T_Code", "Code")]
     assert out["fields"] == [
         {"tag": "input", "id": "Window_0_T_Amount", "type": "text", "filled": True}
