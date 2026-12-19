@@ -13,7 +13,7 @@
 #     'pip install -q playwright "psycopg[binary]" slack_bolt && pip freeze'
 
 # --- direct ---
-playwright==1.65.3            # bundles Chromium 159.0.8154.6
+playwright==1.66.0            # bundles Chromium 159.0.8154.6
 psycopg[binary]==3.3.9
 slack-bolt==1.31.0
 
