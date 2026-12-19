@@ -81,6 +81,8 @@ def _claim_type(soort: str) -> ClaimType | None:
         return ClaimType.HOME
     if soort.startswith("zakelijke kilometers"):
         return ClaimType.TRIP
+    if soort.startswith("parkeerkosten"):
+        return ClaimType.PARKING
     return None
 
 
@@ -342,4 +344,40 @@ def trip_position(
         else:
             bucket = conflict
         bucket.extend([day] * len(kms))
+    return Position(filed, [], absent, conflict, [])
+
+
+def receipt_position(
+    lines: Iterable[FiledLine], receipts: Iterable[date], settled: Iterable[date] = ()
+) -> Position:
+    """Sort parking receipts, given by date, by what AFAS shows on those dates.
+
+    Matched by date and count only: filed when AFAS holds exactly as many parking
+    lines with the manager as there are receipts that day, absent when it holds
+    none, and in conflict otherwise. `settled` dates each take one line off first.
+    shortcut: the amount is not compared, as the list's amount column for these
+    lines has not been seen; compare it once a filed line shows where it is.
+    """
+    wanted = Counter(receipts)
+    held: dict[date, list[FiledLine]] = {}
+    for line in lines:
+        if line.claim_type is ClaimType.PARKING:
+            held.setdefault(line.day, []).append(line)
+    for day in settled:
+        here = held.get(day, [])
+        for i, line in enumerate(here):
+            if line.status in STATUS_FILED:
+                del here[i]
+                break
+
+    filed, absent, conflict = [], [], []
+    for day, count in sorted(wanted.items()):
+        here = held.get(day, [])
+        if not here:
+            bucket = absent
+        elif len(here) == count and all(line.status in STATUS_FILED for line in here):
+            bucket = filed
+        else:
+            bucket = conflict
+        bucket.extend([day] * count)
     return Position(filed, [], absent, conflict, [])

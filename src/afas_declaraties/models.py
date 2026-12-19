@@ -25,6 +25,8 @@ class ClaimType(enum.StrEnum):
     COMMUTE = "commute"
     HOME = "home"
     TRIP = "trip"
+    #: Parking paid by the employee, claimed by receipt: one declaration each.
+    PARKING = "parking"
 
 
 #: The claims a working day holds one of. Trips live in a table of their own.
@@ -72,6 +74,32 @@ def parse_trip(
         if not 0 < len(trip[name]) <= TRIP_TEXT_MAX:
             problems[name] = f"1 to {TRIP_TEXT_MAX} characters"
     return trip, problems
+
+
+#: Largest receipt photo kept. Slack sends phone photos at a few MB.
+RECEIPT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def parse_receipt(day: str, amount: str, note: str) -> tuple[dict, dict[str, str]]:
+    """A parking receipt as typed. Returns its values and a problem per field."""
+    receipt: dict = {"note": note.strip()}
+    problems = {}
+    try:
+        receipt["day"] = date.fromisoformat(day.strip())
+        if receipt["day"] > date.today():
+            problems["day"] = "a receipt is for a day that has passed"
+    except ValueError:
+        problems["day"] = "give the date as YYYY-MM-DD"
+    try:
+        receipt["amount"] = Decimal(amount.strip().replace(",", "."))
+    except InvalidOperation:
+        receipt["amount"] = Decimal("NaN")
+    value = receipt["amount"]
+    if not (value.is_finite() and 0 < value < 10_000 and value.as_tuple().exponent >= -2):
+        problems["amount"] = "more than 0 euro, with at most two decimals"
+    if not 0 < len(receipt["note"]) <= TRIP_TEXT_MAX:
+        problems["note"] = f"1 to {TRIP_TEXT_MAX} characters"
+    return receipt, problems
 
 
 class DayState(enum.StrEnum):

@@ -93,6 +93,9 @@ class Config:
     trip_page: str = ""
     #: The transport type `trip add` records when it is not given, an AFAS code.
     trip_transport: str = ""
+    #: The text of the claim-list link to the parking receipt form. Empty turns
+    #: receipts off. Aanmaken on that form files the claim: there is no draft.
+    parking_form: str = ""
 
     @classmethod
     def from_env(cls) -> Config:
@@ -162,6 +165,7 @@ class Config:
             trips_enabled=_bool("TRIPS_ENABLED", False),
             trip_page=os.environ.get("TRIP_PAGE_PATH", "").strip(),
             trip_transport=os.environ.get("TRIP_TRANSPORT", "").strip(),
+            parking_form=os.environ.get("PARKING_FORM", "").strip(),
         )
 
     def require_slack(self) -> None:

@@ -143,6 +143,30 @@ CREATE TABLE IF NOT EXISTS trip (
 
 CREATE INDEX IF NOT EXISTS trip_period_idx ON trip (period_year, period_no);
 
+-- Parking receipts. Like a trip, each one is a declaration of its own in AFAS,
+-- and the photo goes with it, so it is kept here until AFAS holds the claim.
+CREATE TABLE IF NOT EXISTS receipt (
+    id             bigserial PRIMARY KEY,
+    day            date          NOT NULL,
+    amount         numeric(8,2)  NOT NULL,
+    note           text          NOT NULL,
+    file_name      text          NOT NULL,
+    file_data      bytea         NOT NULL,
+    file_sha256    text          NOT NULL,
+    state          text          NOT NULL DEFAULT 'confirmed',
+    period_year    integer       NOT NULL,
+    period_no      integer       NOT NULL,
+    submission_id  bigint,
+    recorded_by    text,
+    created_at     timestamptz   NOT NULL DEFAULT now(),
+    updated_at     timestamptz   NOT NULL DEFAULT now(),
+    CONSTRAINT receipt_amount_positive CHECK (amount > 0),
+    CONSTRAINT receipt_state_valid
+        CHECK (state IN ('confirmed', 'needs_input', 'excluded', 'submitted'))
+);
+
+CREATE INDEX IF NOT EXISTS receipt_period_idx ON receipt (period_year, period_no);
+
 -- A month someone asked to claim before it is over. Written by Slack or the
 -- CLI, taken by the ahead job, which plans and builds it. `started` is written
 -- before anything signs in and is never picked up again on its own.
@@ -397,6 +421,143 @@ def trips_digest(trips: Sequence[dict]) -> str:
     )
 
 
+def receipts_digest(receipts: Sequence[dict]) -> str:
+    """Every value a receipt is filed with, the photo included."""
+    return lines_digest(
+        [
+            json.dumps(
+                [r["day"].isoformat(), r["id"], str(r["amount"]), r["note"], r["file_sha256"]]
+            )
+            for r in receipts
+        ],
+        ClaimType.PARKING,
+    )
+
+
+_RECEIPT_COLUMNS = "id, day, amount, note, file_name, file_sha256, state, period_year, period_no"
+
+
+def add_receipt(
+    conn: psycopg.Connection,
+    day: date,
+    amount: Decimal,
+    *,
+    note: str,
+    file_name: str,
+    file_data: bytes,
+    actor: str,
+) -> int:
+    year, period = period_for(day)
+    with conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO receipt (day, amount, note, file_name, file_data, file_sha256,
+                                    period_year, period_no, recorded_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (
+                day,
+                amount,
+                note,
+                file_name,
+                file_data,
+                hashlib.sha256(file_data).hexdigest(),
+                year,
+                period,
+                actor,
+            ),
+        )
+        receipt_id = cur.fetchone()["id"]
+    conn.commit()
+    return receipt_id
+
+
+def remove_receipt(conn: psycopg.Connection, receipt_id: int) -> bool:
+    """Take a receipt off the claim. False if there is no such receipt or AFAS holds it."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE receipt SET state='excluded', updated_at=now()
+               WHERE id = %s AND state <> 'submitted' RETURNING id""",
+            (receipt_id,),
+        )
+        ok = cur.fetchone() is not None
+    conn.commit()
+    return ok
+
+
+def receipts_between(conn: psycopg.Connection, start: date, end: date) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_RECEIPT_COLUMNS} FROM receipt WHERE day >= %s AND day <= %s "
+            "ORDER BY day, id",
+            (start, end),
+        )
+        return cur.fetchall()
+
+
+def claimable_receipts(conn: psycopg.Connection, year: int, period: int) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""SELECT {_RECEIPT_COLUMNS} FROM receipt
+               WHERE period_year = %s AND period_no = %s AND state = 'confirmed'
+               ORDER BY day, id""",
+            (year, period),
+        )
+        return cur.fetchall()
+
+
+def open_receipt_periods(conn: psycopg.Connection) -> list[tuple[int, int]]:
+    """Every period that holds a receipt to claim. A receipt does not wait for month end."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT DISTINCT period_year, period_no FROM receipt WHERE state = 'confirmed'
+               ORDER BY period_year, period_no"""
+        )
+        return [(r["period_year"], r["period_no"]) for r in cur.fetchall()]
+
+
+def receipt_file(conn: psycopg.Connection, receipt_id: int) -> tuple[str, bytes]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT file_name, file_data FROM receipt WHERE id = %s", (receipt_id,))
+        row = cur.fetchone()
+    return row["file_name"], bytes(row["file_data"])
+
+
+def mark_receipts_state(conn: psycopg.Connection, ids: Sequence[int], state: DayState) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE receipt SET state=%s, updated_at=now()
+               WHERE id = ANY(%s) AND state <> 'submitted'""",
+            (state.value, list(ids)),
+        )
+    conn.commit()
+
+
+def attach_receipts(conn: psycopg.Connection, ids: Sequence[int], year: int, period: int) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE receipt SET submission_id = s.id, updated_at = now()
+               FROM (SELECT id FROM submission
+                     WHERE period_year = %s AND period_no = %s AND claim_type = 'parking'
+                     ORDER BY round_no DESC LIMIT 1) s
+               WHERE receipt.id = ANY(%s)""",
+            (year, period, list(ids)),
+        )
+    conn.commit()
+
+
+def live_digest(
+    conn: psycopg.Connection, year: int, period: int, claim_type: ClaimType
+) -> tuple[str, int, str]:
+    """What an approval for this period and type must still match: digest, count, noun."""
+    if claim_type is ClaimType.TRIP:
+        trips = claimable_trips(conn, year, period)
+        return trips_digest(trips), len(trips), "trip"
+    if claim_type is ClaimType.PARKING:
+        receipts = claimable_receipts(conn, year, period)
+        return receipts_digest(receipts), len(receipts), "receipt"
+    days = [r["day"] for r in claimable_days(conn, year, period, claim_type)]
+    return lines_digest(days, claim_type), len(days), "day"
+
+
 def add_trip(
     conn: psycopg.Connection,
     day: date,
@@ -618,16 +779,11 @@ def approve_submission(
     `drafted` is left out on purpose. It means a dry run rehearsed the form, and a
     click on that card must not count once `DRY_RUN` is flipped.
     """
-    if claim_type is ClaimType.TRIP:
-        current = claimable_trips(conn, year, period)
-        live_digest, noun = trips_digest(current), "trip"
-    else:
-        current = claimable_days(conn, year, period, claim_type)
-        live_digest, noun = lines_digest([r["day"] for r in current], claim_type), "day"
-    if live_digest != digest:
+    now, count, noun = live_digest(conn, year, period, claim_type)
+    if now != digest:
         return False, (
             f"the claim changed since this card was posted "
-            f"(approved {digest}, now {live_digest}); a fresh approval is needed"
+            f"(approved {digest}, now {now}); a fresh approval is needed"
         )
 
     with conn.cursor() as cur:
@@ -643,7 +799,7 @@ def approve_submission(
     conn.commit()
     if not ok:
         return False, "this period is not awaiting approval (a dry run, already sent, or in flight)"
-    return True, f"approved {len(current)} {noun}(s)"
+    return True, f"approved {count} {noun}(s)"
 
 
 def reject_submission(
@@ -723,12 +879,14 @@ def submitted_days(conn: psycopg.Connection) -> list[date]:
     ``_whole_list()`` will stall with ``PortalChanged`` on every run until an
     operator reconciles the ledger.  That is a recoverable, non-data-loss failure
     and fits "claim less, never more".  If it happens, scope this query to the same
-    window AFAS uses so the two sides cannot drift.  A filed trip's date counts too.
+    window AFAS uses so the two sides cannot drift.  A filed trip's or receipt's date
+    counts too.
     """
     with conn.cursor() as cur:
         cur.execute(
             """SELECT day FROM claim_day WHERE state = 'submitted'
                UNION SELECT day FROM trip WHERE state = 'submitted'
+               UNION SELECT day FROM receipt WHERE state = 'submitted'
                ORDER BY day"""
         )
         return [row["day"] for row in cur.fetchall()]

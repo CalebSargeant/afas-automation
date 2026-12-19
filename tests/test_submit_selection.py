@@ -85,6 +85,10 @@ class FakeStore:
     def lines_digest(self, days, claim_type):
         return self._digest
 
+    def live_digest(self, conn, year, period, claim_type):
+        days = [r["day"] for r in self.claimable_days(conn, year, period, claim_type)]
+        return self.lines_digest(days, claim_type), len(days), "day"
+
     @contextmanager
     def browser_lock(self, conn):
         yield self._lock
@@ -114,6 +118,7 @@ def cfg():
         op_vault="vault",
         dry_run=False,
         trips_enabled=False,
+        parking_form="",
         slack_bot_token="",
         slack_channel="",
         approver_ids=frozenset(),

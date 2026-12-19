@@ -15,7 +15,7 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `OP_SERVICE_ACCOUNT_TOKEN` | yes | - | 1Password service-account token (`ops_<PLACEHOLDER>`). Read by `op` itself. |
 | `OP_ITEM_NAME` | no | `Microsoft` | 1Password item holding the Microsoft credentials. |
 | `OP_VAULT` | no | `Private` | 1Password vault name. |
-| `SLACK_BOT_TOKEN` | for Slack | - | `xoxb-<PLACEHOLDER>`, scope `chat:write`. |
+| `SLACK_BOT_TOKEN` | for Slack | - | `xoxb-<PLACEHOLDER>`, scopes `chat:write`, and `files:read` for receipt photos. |
 | `SLACK_APP_TOKEN` | for Slack | - | `xapp-<PLACEHOLDER>`, app-level token, scope `connections:write`. |
 | `SLACK_CHANNEL_ID` | for Slack | - | Channel for the digest and approval card. |
 | `SLACK_APPROVER_IDS` | if not dry run | - | Comma-separated Slack user ids. **Case-sensitive, never normalised.** |
@@ -39,6 +39,7 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `TAX_INTAKE_ITEM` | no | `jaaropgaaf-afas` | The tax pack checklist item the file fills. |
 | `TRIPS_ENABLED` | no | `false` | `true` claims the business trips recorded with `trip add`. `DRY_RUN` still applies. |
 | `TRIP_PAGE_PATH` | if trips are on | - | The whole path of the business-kilometre form, from the vault. `build` refuses to run with trips on and this unset. |
+| `PARKING_FORM` | for receipts | - | Text of the claim-list link to the parking receipt form. Empty keeps receipts off. |
 | `TRIP_TRANSPORT` | for `trip add` | - | AFAS transport code a trip is recorded with when `--transport` is not given: `11` petrol, `12` diesel, `13` (plug-in) hybrid, `14` electric, `15` other fuel, `21` motorbike. |
 
 Nothing here has a tenant-specific default. `Config.from_env()` is a frozen
@@ -226,6 +227,36 @@ With trips on, the weekly digest also has **Add a trip**, which records the same
 values from a Slack form. In the cluster, run the CLI in the `slackd` pod, which
 has the database settings:
 `kubectl exec deploy/<RELEASE>-slackd -- python -m afas_declaraties.cli trip list`.
+
+## Parking receipts
+
+Parking paid out of pocket is claimed one receipt per declaration, with the
+photo attached. Like the trip form, the parking form files on *Aanmaken* with no
+draft, so `build` enters each receipt, uploads the photo and reads the fields
+back without clicking, and `submit` clicks after the Slack approval. A receipt
+does not wait for its month to end: the next `build` picks it up.
+
+1. Find the form from the cluster, read-only: run `cli explore --follow parkeer`
+   (the chart's `jobs.explore`). The filler expects `Date`, `CoAm` (total),
+   `Re` (Toelichting), a file input inside `MultiFile_search` and one
+   `Window_0_Actions_AntaUpdateCloseWebForm` reading *Aanmaken*.
+2. Set `PARKING_FORM` (`config.parkingForm`) to the exact text of that form's
+   link on *Mijn declaraties*. Each run finds the form by it and stops if the
+   link is not there exactly once.
+3. Give the Slack app the `files:read` bot scope and reinstall it, so slackd can
+   read the photo attached in the form.
+
+With `PARKING_FORM` set, the weekly digest has **Add a parking receipt**: date,
+total, Toelichting and the photo. `receipt prompt` posts that button on its own.
+On *Mijn declaraties* a receipt is matched by date and the number of parking
+lines that day, not by amount.
+
+```bash
+python -m afas_declaraties.cli receipt add 2026-12-17 5.00 --note "<PLACEHOLDER>" --file receipt.jpg
+python -m afas_declaraties.cli receipt list
+python -m afas_declaraties.cli receipt remove <ID>
+python -m afas_declaraties.cli receipt prompt
+```
 
 ## Tests
 

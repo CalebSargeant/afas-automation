@@ -60,6 +60,10 @@ python -m afas_declaraties.cli trip add 2026-08-31 42.5 --purpose <PLACEHOLDER> 
 python -m afas_declaraties.cli trip list [--period 2026-08]
 python -m afas_declaraties.cli trip remove <ID>
 
+# Parking receipts (claimed only with PARKING_FORM set)
+python -m afas_declaraties.cli receipt add 2026-12-17 5.00 --note <PLACEHOLDER> --file <PATH>
+python -m afas_declaraties.cli receipt list | remove <ID> | prompt
+
 # Container. Target arch is arm64 (the cloud tier is arm64 nodes).
 docker buildx bake --set '*.platform=linux/arm64,linux/amd64'
 docker build -t afas-declaraties:local .

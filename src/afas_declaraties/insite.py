@@ -456,6 +456,88 @@ def fill_trip(page: Page, url: str, line: TripLine, *, dry_run: bool = True) -> 
     return route
 
 
+# ---------------------------------------------------------------------------
+# Receipt forms (parking). Same shape as the business-kilometre form: one claim
+# per declaration on Window_0, and Aanmaken files it with no draft. The photo
+# goes in through the file input inside the form's file component.
+# ---------------------------------------------------------------------------
+
+RECEIPT_DATE, RECEIPT_AMOUNT, RECEIPT_NOTE = "Date", "CoAm", "Re"
+RECEIPT_FILES = f"#Window_{TRIP_WINDOW}_{TABLE}_MultiFile_search input[type=file]"
+
+
+@dataclass(frozen=True)
+class ReceiptLine(ClaimLine):
+    """One receipt. ``quantity`` is its total in euro, in the form's notation."""
+
+    note: str = ""
+    file_name: str = ""
+    file_data: bytes = b""
+    mime_type: str = "image/jpeg"
+
+
+def read_receipt(page: Page) -> dict[str, str]:
+    return {
+        "date": _value(page, RECEIPT_DATE),
+        "amount": _value(page, RECEIPT_AMOUNT),
+        "note": _value(page, RECEIPT_NOTE, "textarea"),
+    }
+
+
+def verify_receipt(row: dict[str, str], line: ReceiptLine) -> None:
+    """Assert the form holds exactly the approved receipt. The amount is the money."""
+    if row.get("date") != line.dutch_date:
+        raise InSiteError(f"receipt date mismatch: form has {row.get('date')!r}")
+    if row.get("note") != line.note:
+        raise InSiteError("receipt note mismatch: the form holds another Toelichting")
+    if not same_quantity(row.get("amount"), line.quantity):
+        raise InSiteError(
+            f"receipt amount mismatch: form has {row.get('amount')!r}, expected "
+            f"{line.quantity!r}. Filing this would claim another amount than the one approved."
+        )
+
+
+def _attach(page: Page, line: ReceiptLine) -> None:
+    """Upload the photo and wait until the form shows it by name."""
+    try:
+        page.locator(RECEIPT_FILES).first.set_input_files(
+            {"name": line.file_name, "mimeType": line.mime_type, "buffer": line.file_data}
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise PortalChanged(f"no file input at {RECEIPT_FILES}") from exc
+    shown = page.get_by_text(line.file_name, exact=False)
+    for _ in range(ROUTE_POLLS):
+        page.wait_for_timeout(1_500)
+        if shown.count():
+            return
+    raise PortalChanged(f"the form does not show the attached file {line.file_name!r}")
+
+
+def fill_receipt(page: Page, url: str, line: ReceiptLine, *, dry_run: bool = True) -> None:
+    """Enter one receipt with its photo and check every field.
+
+    With ``dry_run=False`` it clicks Aanmaken, which files the claim with the
+    manager. This form has no draft and no undo, so that needs an approval.
+    """
+    page.goto(url, wait_until="domcontentloaded", timeout=90_000)
+    page.wait_for_timeout(5_000)
+    set_text_field(page, TRIP_WINDOW, RECEIPT_DATE, line.dutch_date)
+    set_text_field(page, TRIP_WINDOW, RECEIPT_AMOUNT, line.quantity, same=same_quantity)
+    set_text_field(page, TRIP_WINDOW, RECEIPT_NOTE, line.note, element="textarea")
+    _attach(page, line)
+    verify_receipt(read_receipt(page), line)
+    button = _send_button(page)
+    logger.info("insite: receipt ready date=%s amount=%s", line.dutch_date, line.quantity)
+    if dry_run:
+        logger.info(
+            "insite: DRY RUN -- receipt entered and checked, %s not clicked", SEND_TRIP_LABEL
+        )
+        return
+    button.click()
+    page.wait_for_timeout(6_000)
+    logger.info("insite: receipt sent to the manager")
+
+
 def create_draft(page: Page, *, dry_run: bool = True) -> bool:
     """Click Aanmaken, creating a reversible draft task.
 

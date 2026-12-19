@@ -277,6 +277,7 @@ def cfg():
         op_vault="vault",
         dry_run=False,
         trips_enabled=False,
+        parking_form="",
         slack_bot_token="",
         slack_channel="C1",
         approver_ids=frozenset(),

@@ -7,6 +7,7 @@ import calendar
 import contextlib
 import hashlib
 import logging
+import mimetypes
 import os
 import signal
 import sys
@@ -14,6 +15,7 @@ from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urljoin
 
 from . import calendar_mcp, documents, explore, store
 from .alerts import alert, notify
@@ -23,19 +25,45 @@ from .config import Config, ConfigError
 from .entra import sign_in
 from .insite import (
     ClaimLine,
+    PortalChanged,
+    ReceiptLine,
     TripLine,
     add_row,
     confirm_row,
     create_draft,
+    fill_receipt,
     fill_row,
     fill_trip,
     open_task_for,
     submit_declaration,
 )
-from .models import DAY_CLAIMS, TRANSPORT, ClaimType, DayState, Reason, Verdict, parse_trip
-from .readback import FiledLine, complete, position, read_lines, trip_position
+from .models import (
+    DAY_CLAIMS,
+    RECEIPT_MAX_BYTES,
+    TRANSPORT,
+    ClaimType,
+    DayState,
+    Reason,
+    Verdict,
+    parse_receipt,
+    parse_trip,
+)
+from .readback import (
+    FiledLine,
+    complete,
+    position,
+    read_lines,
+    receipt_position,
+    trip_position,
+)
 from .session import credentials, open_session
-from .slack_blocks import approval_card, trip_card, weekly_digest
+from .slack_blocks import (
+    add_receipt_button,
+    approval_card,
+    receipt_card,
+    trip_card,
+    weekly_digest,
+)
 
 logger = logging.getLogger("afas")
 
@@ -317,6 +345,7 @@ def cmd_digest(cfg: Config, args) -> int:
             week_start=start,
             trips=trips,
             add_trip=cfg.trips_enabled,
+            add_receipt=bool(cfg.parking_form),
             ahead=(today.year, today.month) if cfg.booking_weekdays else None,
         ),
     )
@@ -691,6 +720,110 @@ def _build_trips(cfg: Config, conn, page, year: int, period: int, trips: list[di
     return not pos.conflict
 
 
+def _receipt_url(cfg: Config, page) -> str:
+    """The parking form, found by its link on the claim list. Never guessed."""
+    page.goto(
+        f"https://{cfg.insite_host}{cfg.claims_page}", wait_until="domcontentloaded", timeout=60_000
+    )
+    page.wait_for_timeout(5_000)
+    hrefs = {href for text, href in documents.links(page) if text.strip() == cfg.parking_form}
+    if len(hrefs) != 1:
+        raise PortalChanged(
+            f"expected one link reading {cfg.parking_form!r} on the claim list, found {len(hrefs)}"
+        )
+    return urljoin(page.url, hrefs.pop())
+
+
+def _receipt_line(conn, receipt: dict) -> ReceiptLine:
+    name, data = store.receipt_file(conn, receipt["id"])
+    return ReceiptLine(
+        day=receipt["day"],
+        quantity=_dutch_km(receipt["amount"]),
+        note=receipt["note"],
+        file_name=name,
+        file_data=data,
+        mime_type=mimetypes.guess_type(name)[0] or "image/jpeg",
+    )
+
+
+def _settled_receipts(conn, receipts: list[dict]) -> list[date]:
+    """Dates of receipts the ledger already filed, on the dates of these."""
+    if not receipts:
+        return []
+    days = {r["day"] for r in receipts}
+    return [
+        r["day"]
+        for r in store.receipts_between(conn, min(days), max(days))
+        if r["state"] == DayState.SUBMITTED.value and r["day"] in days
+    ]
+
+
+def _receipt_pos(cfg: Config, conn, page, receipts: list[dict], lines=None):
+    lines = _whole_list(cfg, conn, page) if lines is None else lines
+    return receipt_position(lines, [r["day"] for r in receipts], _settled_receipts(conn, receipts))
+
+
+def _plan_receipts(cfg: Config, conn) -> list[tuple]:
+    """Periods with receipts to put on a card. A receipt does not wait for month end."""
+    work = []
+    for year, period in store.open_receipt_periods(conn):
+        receipts = store.claimable_receipts(conn, year, period)
+        sub = store.get_submission(conn, year, period, ClaimType.PARKING)
+        if receipts and _pending(cfg, sub, store.receipts_digest(receipts)):
+            work.append((year, period, receipts))
+    return work
+
+
+def _build_receipts(cfg: Config, conn, page, url: str, year: int, period: int, receipts) -> bool:
+    """A month's receipts to a card. Each is entered with its photo and checked, never sent."""
+    label = f"parking {period:02d}/{year}"
+    pos = _receipt_pos(cfg, conn, page, receipts)
+
+    def on(days: list[date]) -> list[dict]:
+        wanted = set(days)
+        return [r for r in receipts if r["day"] in wanted]
+
+    if pos.filed:
+        store.mark_receipts_state(conn, [r["id"] for r in on(pos.filed)], DayState.SUBMITTED)
+    if pos.conflict:
+        store.mark_receipts_state(conn, [r["id"] for r in on(pos.conflict)], DayState.NEEDS_INPUT)
+        alert(
+            cfg,
+            f"{label}: AFAS holds other parking lines on {_dates(sorted(set(pos.conflict)))}. "
+            "Left out: check AFAS, and file by hand if it is still to be claimed.",
+        )
+    todo = on(pos.absent)
+    if not todo:
+        if pos.filed and not pos.conflict:
+            store.set_submission_state(conn, year, period, ClaimType.PARKING, "submitted")
+        logger.info("build: %s has nothing left to file", label)
+        return not pos.conflict
+
+    for receipt in todo:
+        fill_receipt(page, url, _receipt_line(conn, receipt))
+    digest = store.receipts_digest(todo)
+    if cfg.slack_channel:
+        top_up = store.open_round(conn, year, period, ClaimType.PARKING) > 1
+        _slack(cfg).chat_postMessage(
+            channel=cfg.slack_channel,
+            text=f"Claim parking {period:02d}/{year}" + (" (top-up)" if top_up else "") + " ready",
+            blocks=receipt_card(
+                year=year,
+                period=period,
+                receipts=todo,
+                digest=digest,
+                dry_run=cfg.dry_run,
+                already=pos.filed,
+                top_up=top_up,
+            ),
+        )
+    state = "drafted" if cfg.dry_run else "awaiting_approval"
+    store.upsert_submission(conn, year, period, ClaimType.PARKING, digest, len(todo), state)
+    store.attach_receipts(conn, [r["id"] for r in todo], year, period)
+    logger.info("build: %s -> %d receipt(s), state=%s", label, len(todo), state)
+    return not pos.conflict
+
+
 def cmd_build(cfg: Config, args) -> int:
     """Get each due period to a card in Slack, stopping at the reversible draft.
 
@@ -728,7 +861,8 @@ def cmd_build(cfg: Config, args) -> int:
 
         work = _plan_build(cfg, conn, periods)
         trip_work = _plan_trips(cfg, conn, trip_periods) if cfg.trips_enabled else []
-        if not work and not trip_work:
+        receipt_work = _plan_receipts(cfg, conn) if cfg.parking_form else []
+        if not work and not trip_work and not receipt_work:
             logger.info("build: nothing to do")
             return 0
 
@@ -756,6 +890,14 @@ def cmd_build(cfg: Config, args) -> int:
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("build: trip %02d/%d", period, year)
                     alert(cfg, f"`build` trip {period:02d}/{year} failed: {_failure(exc)}")
+                    ok = False
+            for year, period, receipts in receipt_work:
+                try:
+                    url = _receipt_url(cfg, page)
+                    ok = _build_receipts(cfg, conn, page, url, year, period, receipts) and ok
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("build: parking %02d/%d", period, year)
+                    alert(cfg, f"`build` parking {period:02d}/{year} failed: {_failure(exc)}")
                     ok = False
     return 0 if ok else 1
 
@@ -834,6 +976,50 @@ def _list_trips(conn, args) -> int:
     if not trips:
         print("no trips recorded")
     return 0
+
+
+def cmd_receipt(cfg: Config, args) -> int:
+    """Record, list or remove parking receipts, or post the Add button to Slack."""
+    if args.receipt_command == "prompt":
+        _slack(cfg).chat_postMessage(
+            channel=cfg.slack_channel,
+            text="Add a parking receipt",
+            blocks=[{"type": "actions", "elements": [add_receipt_button()]}],
+        )
+        return 0
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        if args.receipt_command == "add":
+            receipt, problems = parse_receipt(args.day, args.amount, args.note)
+            data = Path(args.file).read_bytes()
+            if len(data) > RECEIPT_MAX_BYTES:
+                problems["file"] = "at most 10 MB"
+            if problems:
+                print(
+                    "receipt: " + "; ".join(f"{k}: {v}" for k, v in problems.items()),
+                    file=sys.stderr,
+                )
+                return 2
+            receipt_id = store.add_receipt(
+                conn, actor=args.actor, file_name=Path(args.file).name, file_data=data, **receipt
+            )
+            print(f"receipt {receipt_id} recorded")
+            return 0
+        if args.receipt_command == "list":
+            receipts = store.receipts_between(conn, date.min, date.max)
+            for r in receipts:
+                print(
+                    f"{r['id']:>5}  {r['day']:%a %d-%m-%Y}  EUR {_dutch_km(r['amount']):>8}  "
+                    f"{r['state']:<11}  {r['note']} ({r['file_name']})"
+                )
+            if not receipts:
+                print("no receipts recorded")
+            return 0
+        ok = store.remove_receipt(conn, args.id)
+    print(
+        f"receipt {args.id}: {'removed' if ok else 'refused (no such receipt, or AFAS holds it)'}"
+    )
+    return 0 if ok else 1
 
 
 def cmd_trip(cfg: Config, args) -> int:
@@ -1032,11 +1218,7 @@ def _still_as_approved(cfg: Config, conn, row: dict) -> bool:
     """An approval is for exact content. Checked before anything signs in."""
     year, period = row["period_year"], row["period_no"]
     claim_type = ClaimType(row["claim_type"])
-    if claim_type is ClaimType.TRIP:
-        digest = store.trips_digest(store.claimable_trips(conn, year, period))
-    else:
-        days = [r["day"] for r in store.claimable_days(conn, year, period, claim_type)]
-        digest = store.lines_digest(days, claim_type)
+    digest, _, noun = store.live_digest(conn, year, period, claim_type)
     if digest == row["lines_digest"]:
         return True
     store.set_submission_state(
@@ -1049,8 +1231,7 @@ def _still_as_approved(cfg: Config, conn, row: dict) -> bool:
     )
     alert(
         cfg,
-        f"{claim_type.value} {period:02d}/{year}: refused, the "
-        f"{'trips' if claim_type is ClaimType.TRIP else 'days'} changed after the approval.",
+        f"{claim_type.value} {period:02d}/{year}: refused, the {noun}s changed after the approval.",
     )
     return False
 
@@ -1224,6 +1405,99 @@ def _settle_trips(cfg: Config, conn, page, row: dict) -> bool:
     return False
 
 
+def _record_receipts_filed(cfg: Config, conn, year: int, period: int, receipts) -> None:
+    store.set_submission_state(conn, year, period, ClaimType.PARKING, "submitted")
+    store.mark_receipts_state(conn, [r["id"] for r in receipts], DayState.SUBMITTED)
+    logger.info("submit: parking %02d/%d filed (%d receipts)", period, year, len(receipts))
+    notify(
+        cfg,
+        f":white_check_mark: AFAS confirms parking {period:02d}/{year}: {len(receipts)} "
+        f"receipt(s), € {_dutch_km(sum(r['amount'] for r in receipts))}, are with the manager: "
+        f"{_dates(r['day'] for r in receipts)}.",
+    )
+
+
+def _file_receipts(cfg: Config, conn, page, row: dict) -> bool:
+    """File each approved receipt with its photo. Success means AFAS shows them."""
+    year, period = row["period_year"], row["period_no"]
+    label = f"parking {period:02d}/{year}"
+    receipts = store.claimable_receipts(conn, year, period)
+    if store.receipts_digest(receipts) != row["lines_digest"]:
+        store.set_submission_state(
+            conn, year, period, ClaimType.PARKING, "awaiting_approval", error="receipts changed"
+        )
+        alert(cfg, f"{label}: refused, the receipts changed after the approval. Nothing was sent.")
+        return False
+
+    days = sorted(r["day"] for r in receipts)
+    url = _receipt_url(cfg, page)
+    pos = _receipt_pos(cfg, conn, page, receipts)
+    if pos.filed == days:
+        _record_receipts_filed(cfg, conn, year, period, receipts)
+        return True
+    if pos.absent != days:
+        problem = (
+            f"{label}: AFAS already holds parking lines on these dates. With the manager: "
+            f"{_dates(pos.filed)}, other: {_dates(pos.conflict)}. Nothing was sent, and "
+            "the next build posts a new card."
+        )
+        store.set_submission_state(conn, year, period, ClaimType.PARKING, "failed", error=problem)
+        alert(cfg, problem)
+        return False
+
+    # Written BEFORE the first click, as for trips: a dead process is settled from AFAS.
+    store.set_submission_state(conn, year, period, ClaimType.PARKING, "in_flight")
+    try:
+        for receipt in receipts:
+            fill_receipt(page, url, _receipt_line(conn, receipt), dry_run=cfg.dry_run)
+        after = _receipt_pos(
+            cfg, conn, page, receipts, read_lines(page, cfg.insite_host, cfg.claims_page)
+        )
+    except Exception as exc:  # noqa: BLE001
+        store.set_submission_state(
+            conn, year, period, ClaimType.PARKING, "needs_reconciliation", error=str(exc)[:400]
+        )
+        alert(cfg, f"{label}: submit interrupted, check AFAS: {str(exc)[:300]}")
+        return False
+
+    if after.filed != days:
+        problem = (
+            f"{label}: sent, but AFAS does not confirm every receipt. With the manager: "
+            f"{_dates(after.filed)}, missing: {_dates(after.absent)}, "
+            f"other: {_dates(after.conflict)}."
+        )
+        store.set_submission_state(
+            conn, year, period, ClaimType.PARKING, "needs_reconciliation", error=problem[:400]
+        )
+        alert(cfg, problem)
+        return False
+
+    _record_receipts_filed(cfg, conn, year, period, receipts)
+    return True
+
+
+def _settle_receipts(cfg: Config, conn, page, row: dict) -> bool:
+    """Receipts whose clicks may or may not have landed. Reads, never sends."""
+    year, period = row["period_year"], row["period_no"]
+    label = f"parking {period:02d}/{year}"
+    receipts = store.claimable_receipts(conn, year, period)
+    pos = _receipt_pos(cfg, conn, page, receipts)
+    filed = [r for r in receipts if r["day"] in set(pos.filed)]
+    if receipts and len(filed) == len(receipts):
+        _record_receipts_filed(cfg, conn, year, period, receipts)
+        return True
+    if filed:
+        store.mark_receipts_state(conn, [r["id"] for r in filed], DayState.SUBMITTED)
+    problem = (
+        f"{label}: {len(filed)} of {len(receipts)} receipt(s) are with the manager "
+        f"({_dates(pos.filed) or 'none'}). Missing: {_dates(pos.absent) or 'none'}, other: "
+        f"{_dates(pos.conflict) or 'none'}. Check AFAS before approving the next card."
+    )
+    store.set_submission_state(conn, year, period, ClaimType.PARKING, "failed", error=problem[:400])
+    alert(cfg, problem)
+    return False
+
+
 def cmd_submit(cfg: Config, args) -> int:
     """File approved declarations with the manager. The irreversible step.
 
@@ -1282,6 +1556,23 @@ def cmd_submit(cfg: Config, args) -> int:
             rows = [row for row in rows if not trip(row)]
             unsettled = [row for row in unsettled if not trip(row)]
 
+        def parking(row: dict) -> bool:
+            return row["claim_type"] == ClaimType.PARKING.value
+
+        held = [row for row in [*rows, *unsettled] if parking(row)]
+        if held and not cfg.parking_form:
+            _alert_once(
+                cfg,
+                conn,
+                "parking-held:" + ",".join(str(row["id"]) for row in held),
+                f"{len(held)} parking declaration(s) wait: PARKING_FORM is not set. "
+                "Nothing was sent.",
+            )
+            rows = [row for row in rows if not parking(row)]
+            unsettled = [row for row in unsettled if not parking(row)]
+        settle = {ClaimType.TRIP.value: _settle_trips, ClaimType.PARKING.value: _settle_receipts}
+        file = {ClaimType.TRIP.value: _file_trips, ClaimType.PARKING.value: _file_receipts}
+
         ready = [row for row in rows if _still_as_approved(cfg, conn, row)]
         ok = len(ready) == len(rows)
         rows = ready
@@ -1299,9 +1590,10 @@ def cmd_submit(cfg: Config, args) -> int:
             if page is None:
                 return 1
             for row in unsettled:
-                ok = _each(cfg, _settle_trips if trip(row) else _settle, conn, page, row) and ok
+                step = settle.get(row["claim_type"], _settle)
+                ok = _each(cfg, step, conn, page, row) and ok
             for row in rows:
-                ok = _each(cfg, _file_trips if trip(row) else _file, conn, page, row) and ok
+                ok = _each(cfg, file.get(row["claim_type"], _file), conn, page, row) and ok
     return 0 if ok else 1
 
 
@@ -1482,6 +1774,20 @@ def main(argv: list[str] | None = None) -> int:
     t = trip.add_parser("remove", help="take a trip off the claim, unless AFAS holds it")
     t.add_argument("id", type=int)
     p.set_defaults(func=cmd_trip)
+
+    p = sub.add_parser("receipt", help="record, list or remove parking receipts")
+    rc = p.add_subparsers(dest="receipt_command", required=True)
+    r = rc.add_parser("add", help="record a receipt; the next build puts it on a card")
+    r.add_argument("day", help="ISO date it was paid, YYYY-MM-DD")
+    r.add_argument("amount", help="total in euro, VAT included, e.g. 5.00")
+    r.add_argument("--note", required=True, help="a short reason; it goes in the Toelichting")
+    r.add_argument("--file", required=True, help="the receipt photo or PDF")
+    r.add_argument("--actor", default="cli")
+    rc.add_parser("list", help="list recorded receipts and where each one stands")
+    r = rc.add_parser("remove", help="take a receipt off the claim, unless AFAS holds it")
+    r.add_argument("id", type=int)
+    rc.add_parser("prompt", help="post an Add a parking receipt button to Slack")
+    p.set_defaults(func=cmd_receipt)
 
     p = sub.add_parser("ahead", help="claim the rest of a month before it ends")
     p.add_argument("--period", help="YYYY-MM (default: this month)")

@@ -67,6 +67,9 @@ data:
   {{- with .Values.config.tripTransport }}
   TRIP_TRANSPORT: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.parkingForm }}
+  PARKING_FORM: {{ . | quote }}
+  {{- end }}
   {{- range $key, $value := .Values.config.extra }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

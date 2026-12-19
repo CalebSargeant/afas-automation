@@ -159,6 +159,13 @@ config:
   tripPagePath: ""
   tripTransport: ""
 
+  # Parking receipts, added in Slack with their photo. Empty keeps them off. The
+  # text of the claim-list link to the parking form; the form is found by it on
+  # every run. Aanmaken on that form files the claim, so as for trips build
+  # rehearses each receipt and posts a card, and submit files after the approval.
+  # The Slack app needs the files:read bot scope to read the photo.
+  parkingForm: ""
+
   # Free-form extra ConfigMap keys: KEY: value, rendered verbatim.
   extra: {}
 
