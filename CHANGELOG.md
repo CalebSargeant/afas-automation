@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.11.1 (2026-12-19)
+
+### Bug Fixes
+
+- Create the schema when slackd starts, and say when a receipt is not saved
+  ([#65](https://github.com/CalebSargeant/afas-automation/pull/65),
+  [`e2d3b05`](https://github.com/CalebSargeant/afas-automation/commit/e2d3b05093880763a9946c64eff0887ba6644c5b))
+
+
 ## v1.11.0 (2026-12-19)
 
 ### Bug Fixes
