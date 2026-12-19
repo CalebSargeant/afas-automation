@@ -23,6 +23,8 @@ MODAL_CALLBACK = "day_corrections"
 ADD_TRIP = "add_trip"
 TRIP_CALLBACK = "trip_add"
 AHEAD = "claim_ahead"
+ADD_RECEIPT = "add_receipt"
+RECEIPT_CALLBACK = "receipt_add"
 
 _CHOICES = [
     ("office", "Office (commute)"),
@@ -294,6 +296,143 @@ def trip_card(
     return blocks
 
 
+def _receipt(r: dict) -> str:
+    return (
+        f"• {r['day'].strftime('%a %d-%m-%Y')} · *€ {_km(r['amount'])}* · "
+        f"{_escape(r['note'])} _(photo: {_escape(r['file_name'])})_"
+    )
+
+
+def receipt_card(
+    *,
+    year: int,
+    period: int,
+    receipts: list[dict],
+    digest: str,
+    dry_run: bool,
+    already: list[date] | None = None,
+    top_up: bool = False,
+) -> list[dict]:
+    """The ask for a month's parking receipts. Every receipt it would file is on it.
+
+    Like the trip form, the parking form files a claim on its only button with no
+    draft behind it, so approving this sends each receipt to the manager.
+    """
+    title = f"Parking claim — {period:02d}/{year}" + (" (top-up)" if top_up else "")
+    total = sum(r["amount"] for r in receipts)
+    blocks: list[dict] = [
+        {"type": "header", "text": {"type": "plain_text", "text": title}},
+        {
+            "type": "section",
+            "fields": [
+                {"type": "mrkdwn", "text": f"*Receipts*\n{len(receipts)}"},
+                {"type": "mrkdwn", "text": f"*Total*\n€ {_km(total)}"},
+                {"type": "mrkdwn", "text": f"*Period*\n{period:02d}/{year}"},
+            ],
+        },
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": "\n".join(map(_receipt, receipts)) or "_none_"},
+        },
+    ]
+    if already:
+        names = ", ".join(d.strftime("%d-%m") for d in already)
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f":white_check_mark: *Already in AFAS* ({len(already)}): {names}\n"
+                    "_Not claimed again on this card._",
+                },
+            }
+        )
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"digest `{digest}` · "
+                    + (
+                        "DRY RUN — the form was filled and checked, nothing will be submitted"
+                        if dry_run
+                        else "Approving files each receipt, photo attached, with your manager"
+                    ),
+                }
+            ],
+        }
+    )
+    if not dry_run:
+        consequence = (
+            f"*{len(receipts)}* receipt(s), € {_km(total)}, for period {period:02d}/{year}. "
+            "Each goes straight to your manager and cannot be undone."
+        )
+        blocks.append(
+            {
+                "type": "actions",
+                "block_id": "period_decision",
+                "elements": _decide(
+                    decision_value(year, period, ClaimType.PARKING, digest), consequence
+                ),
+            }
+        )
+    return blocks
+
+
+def add_receipt_button() -> dict:
+    return {
+        "type": "button",
+        "action_id": ADD_RECEIPT,
+        "text": {"type": "plain_text", "text": "Add a parking receipt"},
+        "value": "receipt",
+    }
+
+
+def receipt_modal() -> dict:
+    """Record one parking receipt with its photo. Recording claims nothing: its card does."""
+    return {
+        "type": "modal",
+        "callback_id": RECEIPT_CALLBACK,
+        "title": {"type": "plain_text", "text": "Add a parking receipt"},
+        "submit": {"type": "plain_text", "text": "Record"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "blocks": [
+            {
+                "type": "input",
+                "block_id": "day",
+                "label": {"type": "plain_text", "text": "Date paid"},
+                "element": {"type": "datepicker", "action_id": "value"},
+            },
+            _text_input("amount", "Total in euro", "As on the receipt, VAT included. e.g. 5,00"),
+            _text_input("note", "Toelichting", "Where and why, short."),
+            {
+                "type": "input",
+                "block_id": "file",
+                "label": {"type": "plain_text", "text": "Receipt photo"},
+                "element": {
+                    "type": "file_input",
+                    "action_id": "value",
+                    "filetypes": ["jpg", "jpeg", "png", "pdf"],
+                    "max_files": 1,
+                },
+            },
+        ],
+    }
+
+
+def read_receipt_modal(values: dict) -> dict:
+    """What was entered in :func:`receipt_modal`: the text fields and the file object."""
+    picked = {block: (field.get("value") or {}) for block, field in values.items()}
+    files = picked.get("file", {}).get("files") or []
+    return {
+        "day": picked.get("day", {}).get("selected_date") or "",
+        "amount": picked.get("amount", {}).get("value") or "",
+        "note": picked.get("note", {}).get("value") or "",
+        "file": files[0] if files else None,
+    }
+
+
 def decided_card(blocks: list[dict], outcome: str) -> list[dict]:
     """The card once decided: its buttons give way to who decided what.
 
@@ -321,6 +460,7 @@ def weekly_digest(
     week_start: date,
     trips: list[dict] | None = None,
     add_trip: bool = False,
+    add_receipt: bool = False,
     ahead: tuple[int, int] | None = None,
 ) -> list[dict]:
     """The weekly review. Unresolved days lead, because they need an answer.
@@ -385,6 +525,8 @@ def weekly_digest(
                 "value": "trip",
             }
         )
+    if add_receipt:
+        buttons.append(add_receipt_button())
     if ahead:
         year, period = ahead
         buttons.append(

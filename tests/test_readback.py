@@ -466,3 +466,17 @@ def test_a_settled_trip_takes_off_one_line_only():
     lines = [trip(amount="42,50"), trip(amount="42,50")]
     pos = trip_position(lines, [(TRIP_DAY, "8.00")], settled=[(TRIP_DAY, "42.50")])
     assert pos.conflict == [TRIP_DAY]
+
+
+def test_a_parking_line_is_dated_by_datum_like_a_trip():
+    text = grid(
+        row(
+            "vrijdag",
+            "19-12-2026",
+            "Leidinggevende",
+            "Parkeerkosten (geen leaseauto)",
+            "",
+            "17-12-2026",
+        )
+    )
+    assert parse_lines(text) == [FiledLine(date(2026, 12, 17), "Leidinggevende", ClaimType.PARKING)]

@@ -238,6 +238,10 @@
           "description": "AFAS transport code `trip add` records when none is given.",
           "pattern": "^$|^(11|12|13|14|15|21)$"
         },
+        "parkingForm": {
+          "type": "string",
+          "description": "Text of the claim-list link to the parking receipt form. Empty keeps receipts off."
+        },
         "extra": {
           "type": "object",
           "description": "Verbatim extra ConfigMap keys.",

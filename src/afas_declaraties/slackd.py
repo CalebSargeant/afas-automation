@@ -16,19 +16,22 @@ import logging
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from . import store
 from .config import Config
-from .models import ClaimType, parse_trip
+from .models import RECEIPT_MAX_BYTES, ClaimType, parse_receipt, parse_trip
 from .slack_blocks import (
+    ADD_RECEIPT,
     ADD_TRIP,
     AHEAD,
     APPROVE,
     CORRECT,
     MODAL_CALLBACK,
+    RECEIPT_CALLBACK,
     REJECT,
     SEP,
     TRIP_CALLBACK,
@@ -36,7 +39,9 @@ from .slack_blocks import (
     decided_card,
     parse_ahead_value,
     parse_decision_value,
+    read_receipt_modal,
     read_trip_modal,
+    receipt_modal,
     trip_modal,
 )
 
@@ -321,7 +326,85 @@ def build_app(cfg: Config) -> App:
             "date has passed and trips are on.",
         )
 
+    @app.action(ADD_RECEIPT)
+    def handle_add_receipt(ack, body, client):
+        """Open the receipt modal. Recording a receipt claims nothing: its card does."""
+        ack()
+        _touch_heartbeat()
+        user = body["user"]["id"]
+        if not authorised(user):
+            client.chat_postEphemeral(
+                channel=body["channel"]["id"], user=user, text="You are not on the approver list."
+            )
+            return
+        client.views_open(trigger_id=body["trigger_id"], view=receipt_modal())
+
+    @app.view(RECEIPT_CALLBACK)
+    def handle_receipt(ack, body, view, client):
+        user = body["user"]["id"]
+        if not authorised(user):
+            ack(response_action="errors", errors={"note": "You may not record receipts."})
+            return
+        typed = read_receipt_modal(view["state"]["values"])
+        receipt, problems = parse_receipt(typed["day"], typed["amount"], typed["note"])
+        if not typed["file"]:
+            problems["file"] = "attach the receipt photo"
+        if problems:
+            ack(response_action="errors", errors=problems)
+            return
+        if not once(body, "receipt", user):
+            ack()
+            logger.info("slackd: duplicate receipt delivery ignored")
+            return
+        # Ack before the download and the write: Slack redelivers after 3s.
+        ack()
+        _touch_heartbeat()
+        file = typed["file"]
+        try:
+            data = fetch_slack_file(cfg.slack_bot_token, file)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("slackd: receipt photo download failed")
+            client.chat_postMessage(
+                channel=cfg.slack_channel,
+                text=f":warning: Receipt not recorded, the photo could not be read: {exc}",
+            )
+            return
+        name = file.get("name") or f"receipt.{file.get('filetype') or 'jpg'}"
+        with store.connect(cfg.database_url) as conn:
+            receipt_id = store.add_receipt(
+                conn, actor=user, file_name=name, file_data=data, **receipt
+            )
+        amount = f"{receipt['amount']:.2f}".replace(".", ",")
+        client.chat_postMessage(
+            channel=cfg.slack_channel,
+            text=f":parking: Receipt {receipt_id} recorded by <@{user}>: "
+            f"{receipt['day']:%a %d-%m-%Y}, € {amount}, {receipt['note']}. The next build "
+            "fills it in AFAS and posts it for approval.",
+        )
+
     return app
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch_slack_file(token: str, file: dict) -> bytes:
+    """A file someone attached in a modal. Needs the bot's files:read scope."""
+    url = file.get("url_private_download") or file.get("url_private") or ""
+    if not url.startswith("https://files.slack.com/"):
+        raise ValueError("the file is not on files.slack.com")
+    req = Request(url, headers={"Authorization": f"Bearer {token}"})
+    # No redirects: urllib would send the bot token on to wherever one points.
+    with build_opener(_NoRedirect).open(req, timeout=30) as resp:
+        data = resp.read(RECEIPT_MAX_BYTES + 1)
+    if len(data) > RECEIPT_MAX_BYTES:
+        raise ValueError("the file is larger than 10 MB")
+    if data[:15].lower().startswith(b"<!doctype html") or data[:5].lower() == b"<html":
+        # Slack answers a missing scope with its sign-in page, not an error status.
+        raise ValueError("Slack sent a web page instead of the file: is files:read granted?")
+    return data
 
 
 def run(cfg: Config) -> None:
