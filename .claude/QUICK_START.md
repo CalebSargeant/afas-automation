@@ -35,6 +35,8 @@ python scripts/bootstrap_session.py --headed --trace traces/bootstrap.zip
 # Reconnaissance when the portal moves. Read-only, never clicks a submit.
 python scripts/explore_insite.py / --shot artifacts/home.png --out artifacts/home.json
 python scripts/explore_insite.py <PATH> --headed --net --wait 10
+# The same from the cluster (jobs.explore), logged without values:
+python -m afas_declaraties.cli explore [<PATH>...] --follow '<link text regex>'
 
 # The Microsoft 365 MCP connector (the browser-free calendar path).
 # One interactive sign-in; the refresh token then renews silently.
