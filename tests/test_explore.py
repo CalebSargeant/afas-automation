@@ -17,7 +17,7 @@ def test_summary_keeps_selectors_and_drops_values():
         ],
     }
     out = summary(data, "portal.example")
-    assert out["url"] == "/claims"
+    assert out["url"] == "/claims?x=1"
     assert out["links"] == [("/form?id=3", "Form")]
     assert out["references"] == [("Window_0_T_Code", "Code")]
     assert out["fields"] == [

@@ -89,7 +89,7 @@ def _local(url: str) -> str:
 def summary(data: dict, host: str) -> dict:
     """The dump without values: what a selector needs, nothing a form holds."""
     return {
-        "url": urlparse(data.get("url", "")).path,
+        "url": _local(data.get("url", "")),
         "title": data.get("title", ""),
         "links": sorted(
             {
