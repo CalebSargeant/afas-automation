@@ -9,6 +9,7 @@ pod every five minutes until this loop existed.
 
 from __future__ import annotations
 
+import contextlib
 from types import SimpleNamespace
 
 import pytest
@@ -53,6 +54,8 @@ def harness(monkeypatch, tmp_path):
     beat = tmp_path / "healthy"
     monkeypatch.setattr(slackd, "HEARTBEAT", beat)
     monkeypatch.setattr(slackd, "build_app", lambda cfg: object())
+    monkeypatch.setattr(slackd.store, "connect", lambda url: contextlib.nullcontext())
+    monkeypatch.setattr(slackd.store, "ensure_schema", lambda conn: None)
 
     def build(connected, passes):
         handler = FakeHandler(FakeClient(connected))
@@ -76,7 +79,9 @@ def harness(monkeypatch, tmp_path):
             return None
 
         monkeypatch.setattr(slackd.time, "sleep", fake_sleep)
-        cfg = SimpleNamespace(slack_app_token="xapp-x", dry_run=True, approver_ids=["U1"])
+        cfg = SimpleNamespace(
+            database_url="", slack_app_token="xapp-x", dry_run=True, approver_ids=["U1"]
+        )
         return SimpleNamespace(handler=handler, beat=beat, cfg=cfg, beats=beats)
 
     return build
