@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v1.11.0 (2026-12-19)
+
+### Bug Fixes
+
+- Date parking lines by Datum and never follow a redirect with the bot token
+  ([#64](https://github.com/CalebSargeant/afas-automation/pull/64),
+  [`e7dd1ba`](https://github.com/CalebSargeant/afas-automation/commit/e7dd1ba9962b42f315b665f5931adcfb74f63086))
+
+### Features
+
+- Claim parking receipts with their photo
+  ([#64](https://github.com/CalebSargeant/afas-automation/pull/64),
+  [`e7dd1ba`](https://github.com/CalebSargeant/afas-automation/commit/e7dd1ba9962b42f315b665f5931adcfb74f63086))
+
+
 ## v1.10.0 (2026-12-19)
 
 ### Bug Fixes
