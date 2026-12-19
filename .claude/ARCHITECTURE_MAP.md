@@ -1,7 +1,7 @@
 # Architecture map
 
 Python package `src/afas_declaraties/`, entrypoint `python -m afas_declaraties.cli`.
-Commands: `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`, `ahead`.
+Commands: `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`, `ahead`, `explore`.
 `submit` is LIVE when `DRY_RUN=false` -- it clicks the irreversible
 *Declaratie insturen* action against the live portal, and *Aanmaken* on the
 business-trip form, which files with no draft.
@@ -25,6 +25,7 @@ business-trip form, which files with no draft.
 | `alerts.py` | `alert()` / `notify()` post straight to Slack, never raise and never touch the database, because a dead database is something they have to report. | Slack |
 | `store.py` | The claim ledger on the shared CNPG Postgres. Raw SQL, idempotent DDL, no ORM. `claim_day` is keyed by **date**, so a day physically cannot hold both a commute and a WFH claim. `browser_lock()` is a `pg_try_advisory_lock`. `lines_digest()` binds a Slack approval to exact content. `claim_slack_interaction()` dedupes Socket Mode redeliveries. `trip` holds business trips, several a day; `trips_digest()` binds an approval to every value a trip is filed with. `ahead_request` holds months asked to be claimed ahead; `question_day()` takes a mismatched day out of the claim and never touches a submitted one. | Postgres |
 | `documents.py` | The jaaropgaaf: harvests InSite links (shadow roots too), `pick()`s the year's, fetches it over the signed-in context and posts it to the tax pack's intake. The real page's link is unseen until the first `--list`. | Playwright, HTTP |
+| `explore.py` | `JS_DUMP` walks a page through open shadow roots; `summary()` keeps ids, labels and actions and drops every value, so `cli explore` can log it from the cluster. Shared with `scripts/explore_insite.py`. | none |
 | `slack_blocks.py` | Block Kit builders: `weekly_digest()`, `approval_card()`, `trip_card()`, `trip_modal()`, `decided_card()`. Pure. | none |
 | `slackd.py` | Socket Mode app. Acks first, writes one row, touches the `/tmp/healthy` heartbeat. Never drives Playwright. | Slack, Postgres |
 

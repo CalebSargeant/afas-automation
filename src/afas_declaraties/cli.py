@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from . import calendar_mcp, documents, store
+from . import calendar_mcp, documents, explore, store
 from .alerts import alert, notify
 from .calendar_owa import read_week
 from .classify import ClassifierConfig, ahead_mismatch, classify_day, plan_ahead
@@ -50,7 +50,7 @@ _UNSETTLED_STATES = {"in_flight", "needs_reconciliation"}
 #: A card is out and the next move is a human's.
 _WAITING_STATES = {"awaiting_approval", "approved", "rejected"}
 #: The commands a schedule runs, so nobody is watching their terminal.
-_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf", "ahead"}
+_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf", "ahead", "explore"}
 
 
 def _classifier(cfg: Config) -> ClassifierConfig:
@@ -1376,6 +1376,46 @@ def cmd_jaaropgaaf(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_explore(cfg: Config, args) -> int:
+    """Log what a selector needs on each page, values left out. Never clicks.
+
+    Starts on ``paths`` (default the claim list), then visits each same-host link
+    on them whose text matches ``--follow``. How a new form is found from inside
+    the cluster, where the sign-in is allowed.
+    """
+    import json
+    import re
+
+    paths = args.paths or [cfg.claims_page or "/"]
+    follow = re.compile(args.follow, re.IGNORECASE) if args.follow else None
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        with store.browser_lock(conn) as got, contextlib.ExitStack() as stack:
+            if not got:
+                return _lock_held(cfg, "explore")
+            page = _portal(cfg, stack, "explore", "so nothing was read")
+            if page is None:
+                return 1
+            todo, seen = list(paths), set()
+            while todo:
+                path = todo.pop(0)
+                if path in seen or len(seen) >= args.limit:
+                    continue
+                seen.add(path)
+                page.goto(
+                    f"https://{cfg.insite_host}{path}",
+                    wait_until="domcontentloaded",
+                    timeout=60_000,
+                )
+                # InSite fills its forms and lists after the page has loaded.
+                page.wait_for_timeout(args.wait * 1000)
+                found = explore.summary(page.evaluate(explore.JS_DUMP), cfg.insite_host)
+                logger.info("explore: %s", json.dumps(found, ensure_ascii=False))
+                if follow and path in paths:
+                    todo += [href for href, text in found["links"] if follow.search(text or href)]
+    return 0
+
+
 def _terminated(cfg: Config, command: str) -> None:
     """A deadline or a drain kills the pod with no exception to catch."""
     check = "the tax pack" if command == "jaaropgaaf" else "that AFAS is right"
@@ -1448,6 +1488,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--actor", default="cli")
     p.add_argument("--run", action="store_true", help="plan and build what was asked for")
     p.set_defaults(func=cmd_ahead)
+
+    p = sub.add_parser("explore", help="log a page's links, fields and actions; clicks nothing")
+    p.add_argument("paths", nargs="*", help="InSite paths (default: CLAIMS_PAGE_PATH)")
+    p.add_argument("--follow", help="also visit links on those pages whose text matches")
+    p.add_argument("--wait", type=int, default=6, help="seconds for a page to fill")
+    p.add_argument("--limit", type=int, default=12, help="most pages to visit")
+    p.set_defaults(func=cmd_explore)
 
     p = sub.add_parser("override", help="record a human decision for one day")
     p.add_argument("day")

@@ -437,6 +437,36 @@ jobs:
         cpu: "1"
         memory: 1536Mi
 
+  # Off by default. Logs a page's links, fields and actions with their values
+  # left out, and clicks nothing: how a new InSite form is mapped from a network
+  # the sign-in is allowed from. Turn it on with a schedule a few minutes out,
+  # read the log, turn it off. It signs in: give it the same nodeSelector.
+  # Paths and links to follow go in args: [explore, <PATH>, --follow, <REGEX>].
+  explore:
+    enabled: false
+    schedule: "0 12 1 1 *"
+    timeZone: Europe/Amsterdam
+    browser: true
+    concurrencyPolicy: Forbid
+    startingDeadlineSeconds: 600
+    successfulJobsHistoryLimit: 1
+    failedJobsHistoryLimit: 1
+    backoffLimit: 0
+    activeDeadlineSeconds: 900
+    command:
+      - python
+      - -m
+      - afas_declaraties.cli
+    args:
+      - explore
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1536Mi
+
   # Daily in January to March: fetch last year's jaaropgaaf from InSite into the
   # family tax pack. Once that year's file is handed on it signs in no more. It
   # signs in like classify does: give it the same nodeSelector.
