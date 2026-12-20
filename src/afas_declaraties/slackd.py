@@ -352,12 +352,11 @@ def build_app(cfg: Config) -> App:
         if problems:
             ack(response_action="errors", errors=problems)
             return
+        # Ack before any database work: Bolt gives up after 3s and Slack shows an error.
+        ack()
         if not once(body, "receipt", user):
-            ack()
             logger.info("slackd: duplicate receipt delivery ignored")
             return
-        # Ack before the download and the write: Slack redelivers after 3s.
-        ack()
         _touch_heartbeat()
         file = typed["file"]
         try:

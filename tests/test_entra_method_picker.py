@@ -100,12 +100,15 @@ class FakePage:
 
     def fill(self, selector, value):
         self.typed[selector] = value
+        self.fills = getattr(self, "fills", 0) + 1
 
     def input_value(self, selector):
         return self.typed.get(selector, "")
 
+    rejects_code = False
+
     def click(self, selector):
-        if selector == entra.SEL_TOTP_VERIFY:
+        if selector == entra.SEL_TOTP_VERIFY and not self.rejects_code:
             self.url = "https://app.example.test/"
 
     def wait_for_function(self, *_args, **_kwargs):
@@ -158,3 +161,11 @@ def test_a_pane_it_does_not_know_fails_long_before_the_deadline(monkeypatch):
     with pytest.raises(EntraLoginError, match="does not recognise: 'Onbekend'"):
         run(page, monkeypatch)
     assert entra.STALL_SECONDS < page.clock < 60
+
+
+def test_a_rejected_code_is_never_followed_by_another(monkeypatch):
+    page = FakePage("code")
+    page.rejects_code = True
+    with pytest.raises(EntraLoginError, match="code was not accepted"):
+        run(page, monkeypatch)
+    assert page.fills == 1
