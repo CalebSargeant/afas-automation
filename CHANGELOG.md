@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v1.11.2 (2026-12-20)
+
+### Bug Fixes
+
+- Say so when the receipt dedupe write fails, and test the ack order and OTC error (addresses review
+  from nievah) ([#66](https://github.com/CalebSargeant/afas-automation/pull/66),
+  [`1033335`](https://github.com/CalebSargeant/afas-automation/commit/10333359097a65c65ed017d05794042c3640f332))
+
+- Send one verification code per sign-in, and ack receipts before the database
+  ([#66](https://github.com/CalebSargeant/afas-automation/pull/66),
+  [`1033335`](https://github.com/CalebSargeant/afas-automation/commit/10333359097a65c65ed017d05794042c3640f332))
+
+
 ## v1.11.1 (2026-12-19)
 
 ### Bug Fixes
