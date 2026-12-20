@@ -38,7 +38,7 @@ SEL_KMSI_SUBMIT = (
 # Real failures only. Field-level hints such as "Voer uw wachtwoord in" render
 # in [role='alert'] before anything has gone wrong, so that is not an error
 # container.
-SEL_ERROR = "#passwordError, #usernameError, .alert-error"
+SEL_ERROR = "#passwordError, #usernameError, #idSpan_SAOTCC_Error_OTC, .alert-error"
 
 # "Een account kiezen" / "Pick an account". Appears whenever the profile still
 # holds a partial session, so it cannot be treated as an unexpected state.
@@ -277,6 +277,7 @@ def sign_in(page: Page, creds: Credentials, *, timeout_ms: int = 120_000) -> Non
     logger.info("entra: sign-in starting")
     deadline = time.monotonic() + timeout_ms / 1000
     typed_password = False
+    sent_code = False
     last_state = None
     recognised_at = time.monotonic()
 
@@ -304,10 +305,17 @@ def sign_in(page: Page, creds: Credentials, *, timeout_ms: int = 120_000) -> Non
                 logger.info("entra: password submitted")
         elif _is_active(page, SEL_TOTP):
             state = "totp"
+            # Each wrong code counts toward a lockout, so one that did not get through ends the run.
+            if sent_code:
+                raise EntraLoginError(
+                    f"the verification code was not accepted and no other is sent, "
+                    f"pane {_pane_title(page)!r}, at {page.url[:120]}"
+                )
             # Fetched here, not earlier: the code lives 30 seconds and the
             # preceding page loads would spend most of that window.
             if _fill_verified(page, SEL_TOTP, creds.totp(), label="TOTP"):
                 page.click(SEL_TOTP_VERIFY)
+                sent_code = True
                 _await_inactive(page, SEL_TOTP)
                 logger.info("entra: TOTP submitted")
         elif _choose_code_method(page):
