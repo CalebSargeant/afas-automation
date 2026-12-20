@@ -81,6 +81,9 @@ class FakePage:
     """One pane at a time, on a clock that moves only while the sign-in waits."""
 
     url = "https://login.microsoftonline.com/<PLACEHOLDER>/login"
+    rejects_code = False
+    error_text = ""
+    fills = 0
     ACTIVE = {("picker", entra.SEL_METHOD_PICKER), ("code", entra.SEL_TOTP)}
 
     def __init__(self, pane, options=()):
@@ -94,18 +97,18 @@ class FakePage:
     def query_selector_all(self, selector):
         if selector == entra.SEL_METHOD_OPTION:
             return self.options if self.pane == "picker" else []
+        if selector == entra.SEL_ERROR and self.error_text and self.fills:
+            return [FakeHeading(self.error_text)]
         if "heading" in selector:
             return [FakeHeading("Bevestig uw identiteit" if self.pane == "picker" else "Onbekend")]
         return []
 
     def fill(self, selector, value):
         self.typed[selector] = value
-        self.fills = getattr(self, "fills", 0) + 1
+        self.fills += 1
 
     def input_value(self, selector):
         return self.typed.get(selector, "")
-
-    rejects_code = False
 
     def click(self, selector):
         if selector == entra.SEL_TOTP_VERIFY and not self.rejects_code:
@@ -169,3 +172,16 @@ def test_a_rejected_code_is_never_followed_by_another(monkeypatch):
     with pytest.raises(EntraLoginError, match="code was not accepted"):
         run(page, monkeypatch)
     assert page.fills == 1
+
+
+def test_entras_own_code_error_is_surfaced_and_no_second_code_is_typed(monkeypatch):
+    page = FakePage("code")
+    page.rejects_code = True
+    page.error_text = "Invalid verification code"
+    with pytest.raises(EntraLoginError, match="Invalid verification code"):
+        run(page, monkeypatch)
+    assert page.fills == 1
+
+
+def test_the_otc_error_element_is_an_error_selector():
+    assert "#idSpan_SAOTCC_Error_OTC" in entra.SEL_ERROR

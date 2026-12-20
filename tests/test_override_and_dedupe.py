@@ -309,3 +309,48 @@ def test_handlers_ask_bolt_only_for_arguments_it_injects(app):
     known = set(inspect.signature(Args).parameters)
     for key, fn in app.handlers.items():
         assert set(inspect.signature(fn).parameters) <= known, key
+
+
+# --- the receipt handler acks before the database ---------------------------------
+
+
+def _receipt_view():
+    return {
+        "state": {
+            "values": {
+                "day": {"value": {"selected_date": "2026-12-17"}},
+                "amount": {"value": {"value": "5,00"}},
+                "note": {"value": {"value": "Parking"}},
+                "file": {"value": {"files": [{"id": "F1", "name": "r.jpg"}]}},
+            }
+        }
+    }
+
+
+def test_a_receipt_is_acked_before_the_dedupe_write_and_a_failure_is_announced(app, monkeypatch):
+    from afas_declaraties import slack_blocks
+
+    order = []
+
+    def broken_claim(conn, key, kind, actor):
+        order.append("claim")
+        raise ConnectionError("db unreachable")
+
+    monkeypatch.setattr(slackd.store, "claim_slack_interaction", broken_claim)
+    fn = app.handlers[("view", slack_blocks.RECEIPT_CALLBACK)]
+    client = FakeClient()
+    fn(ack=lambda **kw: order.append("ack"), body=view_body(), view=_receipt_view(), client=client)
+    assert order == ["ack", "claim"]
+    assert len(client.posted) == 1
+    assert "Receipt not recorded" in client.posted[0]["text"]
+
+
+def test_a_replayed_receipt_is_acked_once_and_says_nothing(app):
+    from afas_declaraties import slack_blocks
+
+    fn = app.handlers[("view", slack_blocks.RECEIPT_CALLBACK)]
+    app.claimed.append("receipt:T-1")
+    acks, client = [], FakeClient()
+    fn(ack=lambda **kw: acks.append(kw), body=view_body(), view=_receipt_view(), client=client)
+    assert len(acks) == 1
+    assert client.posted == []

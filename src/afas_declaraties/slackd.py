@@ -354,7 +354,16 @@ def build_app(cfg: Config) -> App:
             return
         # Ack before any database work: Bolt gives up after 3s and Slack shows an error.
         ack()
-        if not once(body, "receipt", user):
+        try:
+            first = once(body, "receipt", user)
+        except Exception as exc:  # noqa: BLE001 - the modal is closed, so say so here
+            logger.exception("slackd: receipt dedupe write failed")
+            client.chat_postMessage(
+                channel=cfg.slack_channel,
+                text=f":warning: Receipt not recorded, please add it again: {type(exc).__name__}",
+            )
+            return
+        if not first:
             logger.info("slackd: duplicate receipt delivery ignored")
             return
         _touch_heartbeat()
