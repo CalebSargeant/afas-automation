@@ -247,13 +247,20 @@ browser:
   tmpSize: 1Gi
 
 # ---------------------------------------------------------------------------
-# slackd — the Socket Mode listener
+# slackd — the Slack click listener
 #
-# No Service, no Ingress, no port: Socket Mode dials out. Health is a heartbeat
-# file the process touches, checked by an exec probe.
+# By default no Service, no Ingress, no port: Socket Mode dials out. Health is a
+# heartbeat file the process touches, checked by an exec probe.
 # ---------------------------------------------------------------------------
 slackd:
   enabled: true
+  # For a Slack app whose socket another service holds. slackd then opens no
+  # socket: it serves POST /slack/interactions on a ClusterIP Service, and the
+  # holder passes this app's clicks on, signed with the app's signing secret.
+  # Needs SLACK_SIGNING_SECRET instead of SLACK_APP_TOKEN. When externalSecret
+  # is used, swap the two in externalSecret.requiredKeys as well.
+  http:
+    enabled: false
   heartbeatFile: /tmp/healthy
   heartbeatMaxAgeSeconds: 180
   terminationGracePeriodSeconds: 30

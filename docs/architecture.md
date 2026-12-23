@@ -392,7 +392,9 @@ corporate account is how an account gets locked.
 
 ## Slack
 
-`slackd` holds a Socket Mode WebSocket. Three properties are structural, not
+`slackd` holds a Socket Mode WebSocket, or, with `SLACK_HTTP=true`, serves
+the same handlers over in-cluster HTTP for a Slack app whose socket another
+service holds. Three properties are structural, not
 preferences:
 
 - **Exactly one replica.** Slack load-balances events across an app's sockets and
@@ -413,8 +415,9 @@ channel member could approve a real submission, so `Config.from_env()` refuses t
 start when `DRY_RUN=false` and the list is empty.
 
 Health is a heartbeat file at `/tmp/healthy`, touched on connect and on every
-handled event, checked by an exec probe. There is no HTTP server, no port, no
-Service and no Ingress: Socket Mode dials out.
+handled event, checked by an exec probe. In Socket Mode there is no HTTP
+server, no port, no Service and no Ingress. In HTTP mode there is a ClusterIP Service
+and every request's Slack signature is checked.
 
 ## Portal and identity-provider quirks
 

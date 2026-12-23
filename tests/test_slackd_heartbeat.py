@@ -80,7 +80,12 @@ def harness(monkeypatch, tmp_path):
 
         monkeypatch.setattr(slackd.time, "sleep", fake_sleep)
         cfg = SimpleNamespace(
-            database_url="", slack_app_token="xapp-x", dry_run=True, approver_ids=["U1"]
+            database_url="",
+            slack_app_token="xapp-x",
+            slack_http=False,
+            slack_signing_secret="present-but-not-chosen",
+            dry_run=True,
+            approver_ids=["U1"],
         )
         return SimpleNamespace(handler=handler, beat=beat, cfg=cfg, beats=beats)
 

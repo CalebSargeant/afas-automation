@@ -17,6 +17,8 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `OP_VAULT` | no | `Private` | 1Password vault name. |
 | `SLACK_BOT_TOKEN` | for Slack | - | `xoxb-<PLACEHOLDER>`, scopes `chat:write`, and `files:read` for receipt photos. |
 | `SLACK_APP_TOKEN` | for Slack | - | `xapp-<PLACEHOLDER>`, app-level token, scope `connections:write`. |
+| `SLACK_HTTP` | no | `false` | `true` when another service holds the Slack app's socket: `slackd` serves signed clicks over in-cluster HTTP. The chart sets it from `slackd.http.enabled`. |
+| `SLACK_SIGNING_SECRET` | with `SLACK_HTTP` | - | The app's signing secret, instead of `SLACK_APP_TOKEN`. |
 | `SLACK_CHANNEL_ID` | for Slack | - | Channel for the digest and approval card. |
 | `SLACK_APPROVER_IDS` | if not dry run | - | Comma-separated Slack user ids. **Case-sensitive, never normalised.** |
 | `DRY_RUN` | no | `true` | `false` creates real declarations. |
@@ -331,7 +333,13 @@ Every browser job runs with:
 
 ### `slackd`
 
-Exactly **one** replica with `strategy: Recreate`. No Service, no Ingress: Slack
+To share a Slack app whose socket another service holds, set `slackd.http.enabled`
+and `SLACK_SIGNING_SECRET`. `slackd` then opens no socket. The holder must send
+each of this app's block actions and modal submissions to
+`POST /slack/interactions` as Slack would, and use the response body as its ack:
+that is how a modal shows field errors.
+
+Otherwise: exactly **one** replica with `strategy: Recreate`. No Service, no Ingress: Slack
 Socket Mode dials out. Slack load-balances events across an app's sockets, so a
 second replica silently drops half the clicks, and a `PodDisruptionBudget` with
 `minAvailable: 1` on a single-replica Deployment blocks node drains forever.

@@ -172,6 +172,7 @@ def slack(monkeypatch):
         {
             "slack_bot_token": "xoxb-x",
             "slack_app_token": "xapp-x",
+            "slack_signing_secret": "",
             "slack_channel": "C1",
             "database_url": "postgresql://x/y",
             "approver_ids": frozenset({"U1"}),

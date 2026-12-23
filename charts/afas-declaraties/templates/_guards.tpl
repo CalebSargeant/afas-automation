@@ -123,6 +123,19 @@ this refuses to render it, which is several hours earlier.
 
 {{/*
 ---------------------------------------------------------------------------
+Slack clicks over HTTP.
+
+The chart sets SLACK_HTTP, and slackd checks each click against
+SLACK_SIGNING_SECRET. Without the secret it refuses to start.
+--------------------------------------------------------------------------- */}}
+{{- if and .Values.slackd.enabled .Values.slackd.http.enabled }}
+{{- if not (or $opaqueSecret (has "SLACK_SIGNING_SECRET" $declared)) }}
+{{- fail "slackd.http.enabled is true but nothing supplies SLACK_SIGNING_SECRET. slackd checks every click against it and refuses to start without it. Add SLACK_SIGNING_SECRET to externalSecret.data, or disable slackd.http." }}
+{{- end }}
+{{- end }}
+
+{{/*
+---------------------------------------------------------------------------
 The jaaropgaaf.
 
 Without the intake token every run in January to March would sign in, fetch the
