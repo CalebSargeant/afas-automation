@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v1.11.4 (2026-12-23)
+
+### Bug Fixes
+
+- Upload the receipt photo through the form's own file chooser
+  ([#68](https://github.com/CalebSargeant/afas-automation/pull/68),
+  [`6750181`](https://github.com/CalebSargeant/afas-automation/commit/6750181d06a0a0f1ddc65bcef478b6144112e062))
+
+- Word the attach failure for both steps it covers
+  ([#68](https://github.com/CalebSargeant/afas-automation/pull/68),
+  [`6750181`](https://github.com/CalebSargeant/afas-automation/commit/6750181d06a0a0f1ddc65bcef478b6144112e062))
+
+### Testing
+
+- Cover the attach failure when the form offers no chooser link
+  ([#68](https://github.com/CalebSargeant/afas-automation/pull/68),
+  [`6750181`](https://github.com/CalebSargeant/afas-automation/commit/6750181d06a0a0f1ddc65bcef478b6144112e062))
+
+
 ## v1.11.3 (2026-12-23)
 
 ### Bug Fixes
