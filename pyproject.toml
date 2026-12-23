@@ -19,7 +19,7 @@ classifiers = [
 # Pinned to match requirements.txt (the container lockfile).
 # requirements.txt is the authority for what ships; keep these in sync when refreshing it.
 dependencies = [
-    "playwright==1.65.3",      # bundles Chromium 159.0.8154.6
+    "playwright==1.66.0",      # bundles Chromium 159.0.8154.6
     "psycopg[binary]==3.3.9",  # CNPG Postgres; binary so the image needs no libpq/build deps
     "slack-bolt==1.31.0",      # Socket Mode app: digest, approve/reject buttons, override modal
 ]
