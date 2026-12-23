@@ -738,3 +738,17 @@ pane the state machine is missing. It is not, and nothing here should get past i
 config pins them with `jobs.<name>.nodeSelector`. Never spoof the user agent or
 reuse a browser's cookies to get through. When the page comes back, check which
 node the job ran on before touching the code.
+
+## The file component ignores files set on its input
+
+**Symptom.** A parking build fails with `the form does not show the attached file`.
+`set_input_files` raised nothing, and the log shows every `MultiFile` component
+with the same text before and after.
+
+**Cause.** The component uploads only what its own chooser returns. Setting files
+on an `input[type=file]` inside its shadow root changes nothing it listens to.
+
+**Fix.** `_attach` clicks *kies bestanden* inside `MultiFile_search` under
+`expect_file_chooser` and hands the photo to that chooser. Never click the
+component's centre: *Neem een foto* opens the webcam. The test's fake component
+ignores files set on its input for this reason.

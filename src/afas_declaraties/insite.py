@@ -463,7 +463,9 @@ def fill_trip(page: Page, url: str, line: TripLine, *, dry_run: bool = True) -> 
 # ---------------------------------------------------------------------------
 
 RECEIPT_DATE, RECEIPT_AMOUNT, RECEIPT_NOTE = "Date", "CoAm", "Re"
-RECEIPT_FILES = f"#Window_{TRIP_WINDOW}_{TABLE}_MultiFile_search input[type=file]"
+RECEIPT_FILES = f"#Window_{TRIP_WINDOW}_{TABLE}_MultiFile_search"
+# The component ignores files set on its inputs; only its own chooser uploads.
+CHOOSE_FILES = "kies bestanden"
 
 
 @dataclass(frozen=True)
@@ -501,7 +503,7 @@ def verify_receipt(row: dict[str, str], line: ReceiptLine) -> None:
 # names and widget labels only: the form's values are not in these elements.
 _FILE_WIDGET_JS = r"""
 () => {
-  const out = {widgets: {}, alerts: []};
+  const out = {widgets: {}, alerts: [], inputs: []};
   const text = n => {
     let t = '';
     for (const c of n.childNodes) t += c.nodeType === 3 ? c.textContent : text(c);
@@ -512,6 +514,9 @@ _FILE_WIDGET_JS = r"""
     for (const el of root.querySelectorAll('*')) {
       const id = el.id || '';
       if (/File/.test(id)) out.widgets[id] = clean(text(el));
+      if (el.type === 'file') {
+        out.inputs.push([id, el.accept, el.getAttribute('capture'), el.multiple].join('|'));
+      }
       if (el.getAttribute('role') === 'alert' && el.offsetParent) {
         const t = clean(text(el));
         if (t) out.alerts.push(t);
@@ -537,11 +542,14 @@ def _attach(page: Page, line: ReceiptLine) -> None:
     """Upload the photo and wait until the form shows it by name."""
     before = page.evaluate(_FILE_WIDGET_JS)
     try:
-        page.locator(RECEIPT_FILES).first.set_input_files(
+        with page.expect_file_chooser(timeout=10_000) as chooser:
+            page.locator(RECEIPT_FILES).get_by_text(CHOOSE_FILES, exact=False).first.click()
+        chooser.value.set_files(
             {"name": line.file_name, "mimeType": line.mime_type, "buffer": line.file_data}
         )
     except Exception as exc:  # noqa: BLE001
-        raise PortalChanged(f"no file input at {RECEIPT_FILES}") from exc
+        logger.warning("insite: file components %s", before)
+        raise PortalChanged(f"{CHOOSE_FILES!r} in {RECEIPT_FILES} opened no file chooser") from exc
     for _ in range(ROUTE_POLLS):
         page.wait_for_timeout(1_500)
         if _shows_file(page, line.file_name, before["widgets"]):

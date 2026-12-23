@@ -17,9 +17,12 @@ customElements.define('fake-files', class extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({mode: 'open'});
-    root.innerHTML = '<input type="file"><span class="list"></span>';
+    // Files set on the input itself are ignored: only its own chooser counts.
+    root.innerHTML = '<input type="file" hidden><a>kies bestanden</a><span class="list"></span>';
+    const input = root.querySelector('input');
+    root.querySelector('a').addEventListener('click', () => { input.dataset.picked = '1'; input.click(); });
     root.querySelector('input').addEventListener('change', e => {
-      if (this.hasAttribute('shows')) root.querySelector('.list').textContent = e.target.files[0].name.slice(0, 16) + '...';
+      if (input.dataset.picked && this.hasAttribute('shows')) root.querySelector('.list').textContent = e.target.files[0].name.slice(0, 16) + '...';
     });
   }
 });
