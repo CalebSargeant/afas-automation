@@ -62,3 +62,11 @@ def test_a_photo_the_form_never_shows_fails_and_says_what_it_saw(page, monkeypat
     with pytest.raises(PortalChanged, match="does not show the attached file"):
         insite._attach(page, LINE)
     assert "Window_0_Declaratie_HrZ50_MultiFile_search" in caplog.text
+
+
+def test_a_component_without_the_chooser_link_fails_and_says_so(page, caplog):
+    page.set_default_timeout(500)
+    page.set_content((PAGE % "").replace("kies bestanden", "choose"))
+    with pytest.raises(PortalChanged, match="could not attach the photo"):
+        insite._attach(page, LINE)
+    assert "Window_0_Declaratie_HrZ50_MultiFile_search" in caplog.text
