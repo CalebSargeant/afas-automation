@@ -464,8 +464,9 @@ def fill_trip(page: Page, url: str, line: TripLine, *, dry_run: bool = True) -> 
 
 RECEIPT_DATE, RECEIPT_AMOUNT, RECEIPT_NOTE = "Date", "CoAm", "Re"
 RECEIPT_FILES = f"#Window_{TRIP_WINDOW}_{TABLE}_MultiFile_search"
-# The component ignores files set on its inputs; only its own chooser uploads.
-CHOOSE_FILES = "kies bestanden"
+# The component ignores files set on its inputs; only its own chooser uploads. A
+# transparent input covers the drop zone and opens that chooser when clicked.
+CHOOSE_FILES = f"{RECEIPT_FILES} input[type=file]"
 
 
 @dataclass(frozen=True)
@@ -543,7 +544,7 @@ def _attach(page: Page, line: ReceiptLine) -> None:
     before = page.evaluate(_FILE_WIDGET_JS)
     try:
         with page.expect_file_chooser(timeout=10_000) as chooser:
-            page.locator(RECEIPT_FILES).get_by_text(CHOOSE_FILES, exact=False).first.click()
+            page.locator(CHOOSE_FILES).filter(visible=True).first.click()
         chooser.value.set_files(
             {"name": line.file_name, "mimeType": line.mime_type, "buffer": line.file_data}
         )
