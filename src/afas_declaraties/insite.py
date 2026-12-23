@@ -497,20 +497,61 @@ def verify_receipt(row: dict[str, str], line: ReceiptLine) -> None:
         )
 
 
+# Text of every file component and visible alert, through open shadow roots. File
+# names and widget labels only: the form's values are not in these elements.
+_FILE_WIDGET_JS = r"""
+() => {
+  const out = {widgets: [], alerts: []};
+  const text = n => {
+    let t = '';
+    for (const c of n.childNodes) t += c.nodeType === 3 ? c.textContent : text(c);
+    return n.shadowRoot ? t + ' ' + text(n.shadowRoot) : t;
+  };
+  const clean = t => t.replace(/\s+/g, ' ').trim().slice(0, 300);
+  (function walk(root) {
+    for (const el of root.querySelectorAll('*')) {
+      const id = el.id || '';
+      if (/File/.test(id)) out.widgets.push(id + ': ' + clean(text(el)));
+      if (el.getAttribute('role') === 'alert' && el.offsetParent) {
+        const t = clean(text(el));
+        if (t) out.alerts.push(t);
+      }
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  })(document);
+  return out;
+}
+"""
+
+
+def _shows_file(page: Page, file_name: str) -> bool:
+    """The name, or its start where the form cuts a long name short."""
+    widgets = page.evaluate(_FILE_WIDGET_JS)["widgets"]
+    head = file_name.rsplit(".", 1)[0][:12]
+    return page.get_by_text(file_name, exact=False).count() > 0 or any(
+        head in widget for widget in widgets
+    )
+
+
 def _attach(page: Page, line: ReceiptLine) -> None:
     """Upload the photo and wait until the form shows it by name."""
+    before = page.evaluate(_FILE_WIDGET_JS)
     try:
         page.locator(RECEIPT_FILES).first.set_input_files(
             {"name": line.file_name, "mimeType": line.mime_type, "buffer": line.file_data}
         )
     except Exception as exc:  # noqa: BLE001
         raise PortalChanged(f"no file input at {RECEIPT_FILES}") from exc
-    shown = page.get_by_text(line.file_name, exact=False)
     for _ in range(ROUTE_POLLS):
         page.wait_for_timeout(1_500)
-        if shown.count():
+        if _shows_file(page, line.file_name):
             return
-    raise PortalChanged(f"the form does not show the attached file {line.file_name!r}")
+    after = page.evaluate(_FILE_WIDGET_JS)
+    logger.warning("insite: file components before %s, after %s", before, after)
+    raise PortalChanged(
+        f"the form does not show the attached file {line.file_name!r} "
+        f"({len(line.file_data)} bytes); alerts {after['alerts']}"
+    )
 
 
 def fill_receipt(page: Page, url: str, line: ReceiptLine, *, dry_run: bool = True) -> None:
