@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.12.1 (2026-12-23)
+
+### Bug Fixes
+
+- Open the file chooser through the transparent input over the drop zone
+  ([#70](https://github.com/CalebSargeant/afas-automation/pull/70),
+  [`1b90bc7`](https://github.com/CalebSargeant/afas-automation/commit/1b90bc736eebd3deaf685684a47345e33237f246))
+
+
 ## v1.12.0 (2026-12-23)
 
 ### Features
