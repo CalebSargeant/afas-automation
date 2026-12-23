@@ -748,7 +748,9 @@ with the same text before and after.
 **Cause.** The component uploads only what its own chooser returns. Setting files
 on an `input[type=file]` inside its shadow root changes nothing it listens to.
 
-**Fix.** `_attach` clicks *kies bestanden* inside `MultiFile_search` under
-`expect_file_chooser` and hands the photo to that chooser. Never click the
-component's centre: *Neem een foto* opens the webcam. The test's fake component
-ignores files set on its input for this reason.
+**Fix.** `_attach` clicks the visible file input in `MultiFile_search` under
+`expect_file_chooser` and hands the photo to that chooser. That input is
+transparent and covers the drop zone, so a click on the *kies bestanden* text
+never lands: the input intercepts it and Playwright retries until it times out.
+Never click the component's other buttons: *Neem een foto* opens the webcam. The
+test's fake component ignores files set on its input for this reason.

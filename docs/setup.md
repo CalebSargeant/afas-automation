@@ -240,7 +240,7 @@ does not wait for its month to end: the next `build` picks it up.
 
 1. Find the form from the cluster, read-only: run `cli explore --follow parkeer`
    (the chart's `jobs.explore`). The filler expects `Date`, `CoAm` (total),
-   `Re` (Toelichting), a `MultiFile_search` component whose *kies bestanden*
+   `Re` (Toelichting), a `MultiFile_search` component whose transparent file input
    opens a file chooser, and one
    `Window_0_Actions_AntaUpdateCloseWebForm` reading *Aanmaken*.
 2. Set `PARKING_FORM` (`config.parkingForm`) to the exact text of that form's

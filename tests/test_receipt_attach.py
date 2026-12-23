@@ -17,11 +17,14 @@ customElements.define('fake-files', class extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({mode: 'open'});
-    // Files set on the input itself are ignored: only its own chooser counts.
-    root.innerHTML = '<input type="file" hidden><a>kies bestanden</a><span class="list"></span>';
-    const input = root.querySelector('input');
-    root.querySelector('a').addEventListener('click', () => { input.dataset.picked = '1'; input.click(); });
-    root.querySelector('input').addEventListener('change', e => {
+    // A hidden input that does nothing, then the transparent one over the drop
+    // zone, which counts only when clicked: files set on it are ignored.
+    root.innerHTML = '<input type="file" hidden><div style="position:relative">'
+      + '<span>kies bestanden</span><input type="file" class="input" multiple'
+      + ' style="position:absolute;inset:0;opacity:0"></div><span class="list"></span>';
+    const input = root.querySelector('input.input');
+    input.addEventListener('click', () => { input.dataset.picked = '1'; });
+    input.addEventListener('change', e => {
       if (input.dataset.picked && this.hasAttribute('shows')) root.querySelector('.list').textContent = e.target.files[0].name.slice(0, 16) + '...';
     });
   }
@@ -64,9 +67,9 @@ def test_a_photo_the_form_never_shows_fails_and_says_what_it_saw(page, monkeypat
     assert "Window_0_Declaratie_HrZ50_MultiFile_search" in caplog.text
 
 
-def test_a_component_without_the_chooser_link_fails_and_says_so(page, caplog):
+def test_a_component_without_a_visible_file_input_fails_and_says_so(page, caplog):
     page.set_default_timeout(500)
-    page.set_content((PAGE % "").replace("kies bestanden", "choose"))
+    page.set_content((PAGE % "").replace('style="position:absolute;inset:0;opacity:0"', "hidden"))
     with pytest.raises(PortalChanged, match="could not attach the photo"):
         insite._attach(page, LINE)
     assert "Window_0_Declaratie_HrZ50_MultiFile_search" in caplog.text
