@@ -194,7 +194,8 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `OP_VAULT` | No | `Private` | 1Password vault name |
 | `SLACK_BOT_TOKEN` | For Slack | - | `xoxb-<PLACEHOLDER>`. Needs `chat:write` |
 | `SLACK_APP_TOKEN` | For Slack | - | `xapp-<PLACEHOLDER>`, app-level token with scope `connections:write` (Socket Mode) |
-| `SLACK_SIGNING_SECRET` | No | - | Set instead of `SLACK_APP_TOKEN` when another service holds the Slack app's socket. `slackd` then serves signed clicks at `POST /slack/interactions` on port 8080 (`slackd.http.enabled` in the chart) |
+| `SLACK_HTTP` | No | `false` | `true` when another service holds the Slack app's socket. `slackd` then serves signed clicks at `POST /slack/interactions` on port 8080. The chart sets it from `slackd.http.enabled` |
+| `SLACK_SIGNING_SECRET` | With `SLACK_HTTP` | - | The Slack app's signing secret, used instead of `SLACK_APP_TOKEN` |
 | `SLACK_CHANNEL_ID` | For Slack | - | Channel the digest and approval card are posted to, e.g. `<PLACEHOLDER>` |
 | `SLACK_APPROVER_IDS` | If not dry run | - | Comma-separated Slack user ids allowed to approve. **Case-sensitive, never normalised.** Empty with `DRY_RUN=false` is a refusal to start |
 | `DRY_RUN` | No | `true` | `false` actually creates declarations. This spends real money |

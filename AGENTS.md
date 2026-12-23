@@ -171,7 +171,7 @@ One image, six commands, five workloads.
 Ingress and its health is an exec probe on a heartbeat file at `/tmp/healthy`.
 Exactly one replica with `strategy: Recreate`: Slack load-balances events across
 an app's sockets, so a second replica silently drops half the clicks. With
-`SLACK_SIGNING_SECRET` set it serves signed HTTP instead (`slackd.http.enabled`).
+`SLACK_HTTP=true` it serves signed HTTP instead (`slackd.http.enabled`).
 
 Secrets arrive via External Secrets Operator against the estate's
 `ClusterSecretStore`; non-secret config lives in a ConfigMap. Pods run non-root

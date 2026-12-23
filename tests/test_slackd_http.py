@@ -21,10 +21,26 @@ from afas_declaraties.config import Config, ConfigError
 from afas_declaraties.slack_blocks import TRIP_CALLBACK
 
 SECRET = "signing-secret"
+#: What parse_trip complains about when the modal is submitted empty.
+TRIP_ERRORS = {"day", "km", "transport", "origin", "destination", "purpose"}
 
 
 @pytest.fixture
-def port(monkeypatch):
+def reached(monkeypatch):
+    """What a handler was given. Stays empty when a request is refused."""
+    seen = []
+    real = slackd.read_trip_modal
+
+    def read(values):
+        seen.append(values)
+        return real(values)
+
+    monkeypatch.setattr(slackd, "read_trip_modal", read)
+    return seen
+
+
+@pytest.fixture
+def port(monkeypatch, reached):
     monkeypatch.setattr(
         slackd,
         "App",
@@ -44,9 +60,6 @@ def port(monkeypatch):
             status_code=200,
         ),
     )
-    monkeypatch.setattr(
-        slackd, "read_trip_modal", lambda values: dict.fromkeys(TRIP_FIELDS, "not-a-value")
-    )
     cfg = SimpleNamespace(
         slack_bot_token="xoxb-x",
         slack_app_token="",
@@ -63,10 +76,7 @@ def port(monkeypatch):
     server.server_close()
 
 
-TRIP_FIELDS = ("day", "km", "transport", "origin", "destination", "purpose")
-
-
-def post(port, payload, *, secret=SECRET, path=slackd.HTTP_PATH, headers=None):
+def post(port, payload, *, secret=SECRET, path=slackd.HTTP_PATH):
     body = urlencode({"payload": json.dumps(payload)})
     ts = str(int(time.time()))
     digest = hmac.new(secret.encode(), f"v0:{ts}:{body}".encode(), hashlib.sha256).hexdigest()
@@ -79,7 +89,6 @@ def post(port, payload, *, secret=SECRET, path=slackd.HTTP_PATH, headers=None):
             "Content-Type": "application/x-www-form-urlencoded",
             "X-Slack-Request-Timestamp": ts,
             "X-Slack-Signature": f"v0={digest}",
-            **(headers or {}),
         },
     )
     resp = conn.getresponse()
@@ -101,41 +110,85 @@ def test_a_modal_gets_its_field_errors_back_in_the_response(port):
     assert status == 200
     answer = json.loads(body)
     assert answer["response_action"] == "errors"
-    assert answer["errors"]
+    assert set(answer["errors"]) == TRIP_ERRORS
 
 
-def test_the_approver_list_still_applies(port):
+def test_the_approver_list_still_applies(port, reached):
     status, body = post(port, trip("U2"))
     assert status == 200
     assert json.loads(body)["errors"] == {"purpose": "You may not record trips."}
+    assert reached == []
 
 
-def test_a_wrong_signature_is_refused(port):
+def test_a_wrong_signature_is_refused(port, reached):
     status, _ = post(port, trip("U1"), secret="other")
     assert status == 401
+    assert reached == []
 
 
-def test_only_the_interactions_path_answers(port):
+def test_only_the_interactions_path_answers(port, reached):
     assert post(port, trip("U1"), path="/other")[0] == 404
+    assert reached == []
 
 
-def test_an_oversized_body_is_refused_unread(port):
-    too_big = {"Content-Length": str(slackd.HTTP_MAX_BODY_BYTES + 1)}
-    assert post(port, trip("U1"), headers=too_big)[0] == 413
+@pytest.mark.parametrize(
+    ("length", "status"),
+    [
+        (None, 411),
+        ("", 400),
+        ("many", 400),
+        ("-1", 400),
+        (str(slackd.HTTP_MAX_BODY_BYTES + 1), 413),
+    ],
+)
+def test_a_bad_body_length_is_refused_unread(port, reached, length, status):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.putrequest("POST", slackd.HTTP_PATH)
+    if length is not None:
+        conn.putheader("Content-Length", length)
+    conn.endheaders()
+    assert conn.getresponse().status == status
+    assert reached == []
 
 
-def test_the_signing_secret_picks_http_over_the_socket(monkeypatch):
+def test_a_body_at_the_limit_is_read(port):
+    body = "x" * slackd.HTTP_MAX_BODY_BYTES
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("POST", slackd.HTTP_PATH, body)
+    # Unsigned, so Bolt refuses it: that it got as far as Bolt is the point.
+    assert conn.getresponse().status == 401
+
+
+@pytest.mark.parametrize(("alive", "beats"), [(True, 2), (False, 1)])
+def test_the_heartbeat_stops_with_the_server(monkeypatch, alive, beats):
+    class Stop(Exception):
+        pass
+
+    sleeps, touched = [], []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) > 1:
+            raise Stop
+
+    thread = SimpleNamespace(start=lambda: None, is_alive=lambda: alive)
+    monkeypatch.setattr(slackd, "http_server", lambda app: SimpleNamespace(serve_forever=None))
+    monkeypatch.setattr(slackd.threading, "Thread", lambda **kw: thread)
+    monkeypatch.setattr(slackd.time, "sleep", sleep)
+    monkeypatch.setattr(slackd, "_touch_heartbeat", lambda: touched.append(1))
+    with pytest.raises(Stop):
+        slackd._serve_http("app")
+    assert len(touched) == beats
+
+
+def test_the_http_switch_picks_http_over_the_socket(monkeypatch):
     served = []
     monkeypatch.setattr(slackd, "build_app", lambda cfg: "app")
     monkeypatch.setattr(slackd.store, "connect", lambda url: _Null())
     monkeypatch.setattr(slackd.store, "ensure_schema", lambda conn: None)
     monkeypatch.setattr(slackd, "_serve_http", served.append)
     monkeypatch.setattr(slackd, "SocketModeHandler", lambda *a: pytest.fail("opened a socket"))
-    slackd.run(
-        SimpleNamespace(
-            database_url="", slack_signing_secret=SECRET, dry_run=True, approver_ids=["U1"]
-        )
-    )
+    slackd.run(SimpleNamespace(database_url="", slack_http=True, dry_run=True, approver_ids=["U1"]))
     assert served == ["app"]
 
 
@@ -148,9 +201,16 @@ class _Null:
 
 
 @pytest.mark.parametrize(
-    ("app_token", "secret", "ok"), [("xapp", "", True), ("", "s", True), ("", "", False)]
+    ("http_on", "app_token", "secret", "ok"),
+    [
+        ("false", "xapp", "", True),
+        ("false", "xapp", "s", True),
+        ("false", "", "s", False),
+        ("true", "", "s", True),
+        ("true", "xapp", "", False),
+    ],
 )
-def test_slack_needs_a_socket_token_or_a_signing_secret(monkeypatch, app_token, secret, ok):
+def test_slack_needs_the_credential_of_its_transport(monkeypatch, http_on, app_token, secret, ok):
     for key, value in {
         "DATABASE_URL": "postgresql://x/y",
         "INSITE_HOST": "portal.example.invalid",
@@ -158,6 +218,7 @@ def test_slack_needs_a_socket_token_or_a_signing_secret(monkeypatch, app_token, 
         "HOME_PAGE_PATH": "/b",
         "SLACK_BOT_TOKEN": "xoxb",
         "SLACK_CHANNEL_ID": "C1",
+        "SLACK_HTTP": http_on,
         "SLACK_APP_TOKEN": app_token,
         "SLACK_SIGNING_SECRET": secret,
     }.items():

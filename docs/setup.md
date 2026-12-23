@@ -17,7 +17,8 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `OP_VAULT` | no | `Private` | 1Password vault name. |
 | `SLACK_BOT_TOKEN` | for Slack | - | `xoxb-<PLACEHOLDER>`, scopes `chat:write`, and `files:read` for receipt photos. |
 | `SLACK_APP_TOKEN` | for Slack | - | `xapp-<PLACEHOLDER>`, app-level token, scope `connections:write`. |
-| `SLACK_SIGNING_SECRET` | no | - | Instead of `SLACK_APP_TOKEN` when another service holds the Slack app's socket: `slackd` serves signed clicks over in-cluster HTTP. |
+| `SLACK_HTTP` | no | `false` | `true` when another service holds the Slack app's socket: `slackd` serves signed clicks over in-cluster HTTP. The chart sets it from `slackd.http.enabled`. |
+| `SLACK_SIGNING_SECRET` | with `SLACK_HTTP` | - | The app's signing secret, instead of `SLACK_APP_TOKEN`. |
 | `SLACK_CHANNEL_ID` | for Slack | - | Channel for the digest and approval card. |
 | `SLACK_APPROVER_IDS` | if not dry run | - | Comma-separated Slack user ids. **Case-sensitive, never normalised.** |
 | `DRY_RUN` | no | `true` | `false` creates real declarations. |

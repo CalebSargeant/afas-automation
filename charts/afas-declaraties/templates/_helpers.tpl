@@ -102,6 +102,10 @@ release does not own; otherwise it arrives through envFrom above.
       name: {{ .Values.database.existingSecret }}
       key: {{ .Values.database.existingSecretKey }}
 {{- end }}
+{{- if .Values.slackd.http.enabled }}
+- name: SLACK_HTTP
+  value: "true"
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}

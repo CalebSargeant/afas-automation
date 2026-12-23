@@ -97,9 +97,10 @@ class Config:
     #: receipts off. Aanmaken on that form files the claim: there is no draft.
     parking_form: str = ""
 
-    #: Set when another service holds the Slack app's socket and passes the
-    #: clicks on: slackd then serves them over HTTP, checked with this secret,
-    #: instead of opening a Socket Mode connection of its own.
+    #: On when another service holds the Slack app's socket and passes the
+    #: clicks on: slackd then serves them over HTTP, checked with the signing
+    #: secret, instead of opening a Socket Mode connection of its own.
+    slack_http: bool = False
     slack_signing_secret: str = ""
 
     @classmethod
@@ -171,14 +172,20 @@ class Config:
             trip_page=os.environ.get("TRIP_PAGE_PATH", "").strip(),
             trip_transport=os.environ.get("TRIP_TRANSPORT", "").strip(),
             parking_form=os.environ.get("PARKING_FORM", "").strip(),
+            slack_http=_bool("SLACK_HTTP", False),
             slack_signing_secret=os.environ.get("SLACK_SIGNING_SECRET", "").strip(),
         )
 
     def require_slack(self) -> None:
-        if not self.slack_bot_token or not (self.slack_app_token or self.slack_signing_secret):
+        name, value = (
+            ("SLACK_SIGNING_SECRET", self.slack_signing_secret)
+            if self.slack_http
+            else ("SLACK_APP_TOKEN", self.slack_app_token)
+        )
+        if not self.slack_bot_token or not value:
             raise ConfigError(
-                "SLACK_BOT_TOKEN and one of SLACK_APP_TOKEN or SLACK_SIGNING_SECRET are "
-                "required for Slack features"
+                f"SLACK_BOT_TOKEN and {name} are required for Slack features "
+                f"(SLACK_HTTP={str(self.slack_http).lower()})"
             )
         if not self.slack_channel:
             raise ConfigError("SLACK_CHANNEL_ID is required")

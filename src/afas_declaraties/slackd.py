@@ -3,7 +3,7 @@
 By default it holds a Socket Mode connection, because the cluster has no public
 ingress for this app and does not need one: the pod dials out to Slack.
 
-With ``SLACK_SIGNING_SECRET`` set it serves signed HTTP inside the cluster
+With ``SLACK_HTTP=true`` it serves signed HTTP inside the cluster
 instead. That is for a Slack app shared with another service that already holds
 its socket: Slack hands each event to one of an app's connections, so a second
 socket would lose about half of both services' clicks. The holder replays ours
@@ -451,11 +451,15 @@ def http_server(app: App, port: int = HTTP_PORT) -> ThreadingHTTPServer:
             if self.path != HTTP_PATH:
                 self.send_error(404)
                 return
-            try:
-                length = int(self.headers.get("Content-Length", ""))
-            except ValueError:
-                length = -1
-            if not 0 <= length <= HTTP_MAX_BODY_BYTES:
+            declared = self.headers.get("Content-Length")
+            if declared is None:
+                self.send_error(411)
+                return
+            if not (declared.isascii() and declared.isdigit()):
+                self.send_error(400)
+                return
+            length = int(declared)
+            if length > HTTP_MAX_BODY_BYTES:
                 self.send_error(413)
                 return
             resp = app.dispatch(
@@ -511,7 +515,7 @@ def run(cfg: Config) -> None:
     with store.connect(cfg.database_url) as conn:
         store.ensure_schema(conn)
     app = build_app(cfg)
-    if cfg.slack_signing_secret:
+    if cfg.slack_http:
         logger.info(
             "slackd: starting (dry_run=%s, approvers=%d)", cfg.dry_run, len(cfg.approver_ids)
         )

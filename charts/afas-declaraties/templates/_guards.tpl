@@ -125,12 +125,12 @@ this refuses to render it, which is several hours earlier.
 ---------------------------------------------------------------------------
 Slack clicks over HTTP.
 
-slackd picks its transport from SLACK_SIGNING_SECRET. Without it the Service
-would point at a pod that opened a socket instead, and the clicks would vanish.
+The chart sets SLACK_HTTP, and slackd checks each click against
+SLACK_SIGNING_SECRET. Without the secret it refuses to start.
 --------------------------------------------------------------------------- */}}
 {{- if and .Values.slackd.enabled .Values.slackd.http.enabled }}
 {{- if not (or $opaqueSecret (has "SLACK_SIGNING_SECRET" $declared)) }}
-{{- fail "slackd.http.enabled is true but nothing supplies SLACK_SIGNING_SECRET. Without it slackd opens a Socket Mode connection and serves nothing on the Service. Add SLACK_SIGNING_SECRET to externalSecret.data, or disable slackd.http." }}
+{{- fail "slackd.http.enabled is true but nothing supplies SLACK_SIGNING_SECRET. slackd checks every click against it and refuses to start without it. Add SLACK_SIGNING_SECRET to externalSecret.data, or disable slackd.http." }}
 {{- end }}
 {{- end }}
 

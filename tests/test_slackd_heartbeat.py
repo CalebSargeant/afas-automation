@@ -82,7 +82,8 @@ def harness(monkeypatch, tmp_path):
         cfg = SimpleNamespace(
             database_url="",
             slack_app_token="xapp-x",
-            slack_signing_secret="",
+            slack_http=False,
+            slack_signing_secret="present-but-not-chosen",
             dry_run=True,
             approver_ids=["U1"],
         )

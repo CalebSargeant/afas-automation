@@ -392,7 +392,7 @@ corporate account is how an account gets locked.
 
 ## Slack
 
-`slackd` holds a Socket Mode WebSocket, or, with `SLACK_SIGNING_SECRET` set, serves
+`slackd` holds a Socket Mode WebSocket, or, with `SLACK_HTTP=true`, serves
 the same handlers over in-cluster HTTP for a Slack app whose socket another
 service holds. Three properties are structural, not
 preferences:
