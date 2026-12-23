@@ -54,13 +54,13 @@ def page():
 
 
 def test_a_name_the_form_cuts_short_still_counts(page, monkeypatch):
-    monkeypatch.setattr(insite, "ROUTE_POLLS", 2)
+    monkeypatch.setattr(insite, "UPLOAD_POLLS", 2)
     page.set_content(PAGE % "shows")
     insite._attach(page, LINE)
 
 
 def test_a_photo_the_form_never_shows_fails_and_says_what_it_saw(page, monkeypatch, caplog):
-    monkeypatch.setattr(insite, "ROUTE_POLLS", 2)
+    monkeypatch.setattr(insite, "UPLOAD_POLLS", 2)
     page.set_content(PAGE % "")
     with pytest.raises(PortalChanged, match="does not show the attached file"):
         insite._attach(page, LINE)
@@ -73,3 +73,12 @@ def test_a_component_without_a_visible_file_input_fails_and_says_so(page, caplog
     with pytest.raises(PortalChanged, match="could not attach the photo"):
         insite._attach(page, LINE)
     assert "Window_0_Declaratie_HrZ50_MultiFile_search" in caplog.text
+
+
+def test_a_name_listed_outside_the_file_component_counts(page, monkeypatch):
+    monkeypatch.setattr(insite, "UPLOAD_POLLS", 2)
+    listed_elsewhere = (PAGE % "shows").replace(
+        "root.querySelector('.list')", "document.getElementById('attached')"
+    )
+    page.set_content(listed_elsewhere + '<div id="attached"></div>')
+    insite._attach(page, LINE)

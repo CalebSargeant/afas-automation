@@ -467,6 +467,8 @@ RECEIPT_FILES = f"#Window_{TRIP_WINDOW}_{TABLE}_MultiFile_search"
 # The component ignores files set on its inputs; only its own chooser uploads. A
 # transparent input covers the drop zone and opens that chooser when clicked.
 CHOOSE_FILES = f"{RECEIPT_FILES} input[type=file]"
+# A phone photo goes up over the VPN before the form lists it.
+UPLOAD_POLLS = 30
 
 
 @dataclass(frozen=True)
@@ -500,11 +502,11 @@ def verify_receipt(row: dict[str, str], line: ReceiptLine) -> None:
         )
 
 
-# Text of every file component and visible alert, through open shadow roots. File
-# names and widget labels only: the form's values are not in these elements.
+# Through open shadow roots: the text of every file component, visible alerts, file
+# inputs, and the page's text nodes, so an upload is seen wherever the form lists it.
 _FILE_WIDGET_JS = r"""
 () => {
-  const out = {widgets: {}, alerts: [], inputs: []};
+  const out = {widgets: {}, alerts: [], inputs: [], texts: []};
   const text = n => {
     let t = '';
     for (const c of n.childNodes) t += c.nodeType === 3 ? c.textContent : text(c);
@@ -513,6 +515,13 @@ _FILE_WIDGET_JS = r"""
   const clean = t => t.replace(/\s+/g, ' ').trim().slice(0, 300);
   (function walk(root) {
     for (const el of root.querySelectorAll('*')) {
+      // An alert naming the file is not the file attached.
+      if (!el.closest('[role="alert"]')) {
+        for (const c of el.childNodes) {
+          const t = c.nodeType === 3 ? clean(c.textContent) : '';
+          if (t && out.texts.length < 5000) out.texts.push(t.slice(0, 120));
+        }
+      }
       const id = el.id || '';
       if (/File/.test(id)) out.widgets[id] = clean(text(el));
       if (el.type === 'file') {
@@ -530,13 +539,13 @@ _FILE_WIDGET_JS = r"""
 """
 
 
-def _shows_file(page: Page, file_name: str, before: dict[str, str]) -> bool:
-    """A file component whose text changed now shows the name, or its start
-    where the form cuts a long name short."""
+def _shows_file(page: Page, file_name: str, before: dict) -> bool:
+    """The page shows the name, or its start where the form cuts a long name
+    short, more often than before the upload."""
     stem = file_name.rsplit(".", 1)[0]
     wanted = stem[:12] if len(stem) >= 8 else file_name
-    widgets = page.evaluate(_FILE_WIDGET_JS)["widgets"]
-    return any(wanted in text for wid, text in widgets.items() if text != before.get(wid))
+    now = page.evaluate(_FILE_WIDGET_JS)["texts"]
+    return sum(wanted in t for t in now) > sum(wanted in t for t in before["texts"])
 
 
 def _attach(page: Page, line: ReceiptLine) -> None:
@@ -553,12 +562,14 @@ def _attach(page: Page, line: ReceiptLine) -> None:
         raise PortalChanged(
             f"could not attach the photo through {CHOOSE_FILES!r} in {RECEIPT_FILES}"
         ) from exc
-    for _ in range(ROUTE_POLLS):
+    for _ in range(UPLOAD_POLLS):
         page.wait_for_timeout(1_500)
-        if _shows_file(page, line.file_name, before["widgets"]):
+        if _shows_file(page, line.file_name, before):
             return
     after = page.evaluate(_FILE_WIDGET_JS)
-    logger.warning("insite: file components before %s, after %s", before, after)
+    seen = set(before.pop("texts"))
+    added = [t[:60] for t in after.pop("texts") if t not in seen][:20]
+    logger.warning("insite: file components before %s, after %s, new text %s", before, after, added)
     raise PortalChanged(
         f"the form does not show the attached file {line.file_name!r} "
         f"({len(line.file_data)} bytes), see the log for what the form shows"
