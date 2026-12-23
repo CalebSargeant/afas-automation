@@ -355,10 +355,20 @@
     "slackd": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The Socket Mode listener. Replica count is not configurable: Slack load-balances events across an app's sockets, so a second replica silently drops half the approval clicks.",
+      "description": "The Slack click listener. Replica count is not configurable: Slack load-balances events across an app's sockets, so a second replica silently drops half the approval clicks.",
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "http": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Serve signed interactions on a ClusterIP Service instead of opening a Socket Mode connection.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
         },
         "heartbeatFile": {
           "type": "string",

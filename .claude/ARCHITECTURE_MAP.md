@@ -27,7 +27,7 @@ business-trip form, which files with no draft.
 | `documents.py` | The jaaropgaaf: harvests InSite links (shadow roots too), `pick()`s the year's, fetches it over the signed-in context and posts it to the tax pack's intake. The real page's link is unseen until the first `--list`. | Playwright, HTTP |
 | `explore.py` | `JS_DUMP` walks a page through open shadow roots; `summary()` keeps ids, labels and actions and drops every value, so `cli explore` can log it from the cluster. Shared with `scripts/explore_insite.py`. | none |
 | `slack_blocks.py` | Block Kit builders: `weekly_digest()`, `approval_card()`, `trip_card()`, `trip_modal()`, `receipt_card()`, `receipt_modal()`, `decided_card()`. Pure. | none |
-| `slackd.py` | Socket Mode app. Acks first, writes one row, touches the `/tmp/healthy` heartbeat. Never drives Playwright. | Slack, Postgres |
+| `slackd.py` | Socket Mode app, or signed in-cluster HTTP when `SLACK_SIGNING_SECRET` is set. Acks first, writes one row, touches the `/tmp/healthy` heartbeat. Never drives Playwright. | Slack, Postgres |
 
 ## Data flow
 

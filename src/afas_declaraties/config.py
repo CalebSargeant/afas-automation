@@ -97,6 +97,11 @@ class Config:
     #: receipts off. Aanmaken on that form files the claim: there is no draft.
     parking_form: str = ""
 
+    #: Set when another service holds the Slack app's socket and passes the
+    #: clicks on: slackd then serves them over HTTP, checked with this secret,
+    #: instead of opening a Socket Mode connection of its own.
+    slack_signing_secret: str = ""
+
     @classmethod
     def from_env(cls) -> Config:
         dry_run = _bool("DRY_RUN", True)
@@ -166,11 +171,15 @@ class Config:
             trip_page=os.environ.get("TRIP_PAGE_PATH", "").strip(),
             trip_transport=os.environ.get("TRIP_TRANSPORT", "").strip(),
             parking_form=os.environ.get("PARKING_FORM", "").strip(),
+            slack_signing_secret=os.environ.get("SLACK_SIGNING_SECRET", "").strip(),
         )
 
     def require_slack(self) -> None:
-        if not self.slack_bot_token or not self.slack_app_token:
-            raise ConfigError("SLACK_BOT_TOKEN and SLACK_APP_TOKEN are required for Slack features")
+        if not self.slack_bot_token or not (self.slack_app_token or self.slack_signing_secret):
+            raise ConfigError(
+                "SLACK_BOT_TOKEN and one of SLACK_APP_TOKEN or SLACK_SIGNING_SECRET are "
+                "required for Slack features"
+            )
         if not self.slack_channel:
             raise ConfigError("SLACK_CHANNEL_ID is required")
 

@@ -194,6 +194,7 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `OP_VAULT` | No | `Private` | 1Password vault name |
 | `SLACK_BOT_TOKEN` | For Slack | - | `xoxb-<PLACEHOLDER>`. Needs `chat:write` |
 | `SLACK_APP_TOKEN` | For Slack | - | `xapp-<PLACEHOLDER>`, app-level token with scope `connections:write` (Socket Mode) |
+| `SLACK_SIGNING_SECRET` | No | - | Set instead of `SLACK_APP_TOKEN` when another service holds the Slack app's socket. `slackd` then serves signed clicks at `POST /slack/interactions` on port 8080 (`slackd.http.enabled` in the chart) |
 | `SLACK_CHANNEL_ID` | For Slack | - | Channel the digest and approval card are posted to, e.g. `<PLACEHOLDER>` |
 | `SLACK_APPROVER_IDS` | If not dry run | - | Comma-separated Slack user ids allowed to approve. **Case-sensitive, never normalised.** Empty with `DRY_RUN=false` is a refusal to start |
 | `DRY_RUN` | No | `true` | `false` actually creates declarations. This spends real money |
@@ -251,7 +252,9 @@ never retried**: a retried corporate SSO login risks account lockout.
 
 `slackd` is exactly one replica with `strategy: Recreate`, no Service and no
 Ingress. Slack Socket Mode dials out, and Slack load-balances events across an
-app's sockets, so a second replica would silently drop half the clicks. Health is
+app's sockets, so a second replica would silently drop half the clicks. When
+another service holds the app's socket, `slackd.http.enabled` adds a ClusterIP
+Service and that service passes the clicks on. Health is
 an exec probe against a heartbeat file at `/tmp/healthy`.
 
 Pods run non-root with `seccompProfile: RuntimeDefault`, all capabilities

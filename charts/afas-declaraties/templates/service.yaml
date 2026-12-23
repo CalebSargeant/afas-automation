@@ -1,0 +1,21 @@
+{{- if and .Values.slackd.enabled .Values.slackd.http.enabled }}
+# In-cluster only. The service that holds the Slack app's socket posts clicks here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "afas.fullname" . }}-slackd
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "afas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: slackd
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "afas.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: slackd
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+{{- end }}

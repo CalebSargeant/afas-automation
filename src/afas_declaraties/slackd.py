@@ -1,8 +1,13 @@
-"""The Slack Socket Mode handler.
+"""The Slack click handler.
 
-Socket Mode is used because the cluster has no public ingress for this app and
-does not need one: the pod dials out to Slack. That also means no signing
-secret, no request URL and no tunnel.
+By default it holds a Socket Mode connection, because the cluster has no public
+ingress for this app and does not need one: the pod dials out to Slack.
+
+With ``SLACK_SIGNING_SECRET`` set it serves signed HTTP inside the cluster
+instead. That is for a Slack app shared with another service that already holds
+its socket: Slack hands each event to one of an app's connections, so a second
+socket would lose about half of both services' clicks. The holder replays ours
+to ``POST /slack/interactions`` and passes the response back as its ack.
 
 This process deliberately never drives a browser. It writes decisions to
 Postgres and the ``submit`` job does the AFAS work, which keeps the long-lived
@@ -13,13 +18,16 @@ Slack handler cannot file a declaration by itself.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import date, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
+from slack_bolt.request import BoltRequest
 
 from . import store
 from .config import Config
@@ -54,6 +62,12 @@ HEARTBEAT = Path("/tmp/healthy")
 #: default) so that one slow loop is not mistaken for a dead process.
 HEARTBEAT_INTERVAL_SECONDS = 30
 
+HTTP_PORT = 8080
+HTTP_PATH = "/slack/interactions"
+
+#: Slack's interaction payloads are a few KB; a modal with a full month is well under this.
+HTTP_MAX_BODY_BYTES = 1_000_000
+
 _CHOICE_TO_CLAIM = {
     "office": ClaimType.COMMUTE,
     "home": ClaimType.HOME,
@@ -75,7 +89,11 @@ def _touch_heartbeat() -> None:
 
 def build_app(cfg: Config) -> App:
     cfg.require_slack()
-    app = App(token=cfg.slack_bot_token, raise_error_for_unhandled_request=False)
+    app = App(
+        token=cfg.slack_bot_token,
+        signing_secret=cfg.slack_signing_secret or None,
+        raise_error_for_unhandled_request=False,
+    )
 
     def authorised(user_id: str) -> bool:
         # Case-sensitive on purpose: Slack ids are, and lowercasing them would
@@ -423,8 +441,61 @@ def fetch_slack_file(token: str, file: dict) -> bytes:
     return data
 
 
+def http_server(app: App, port: int = HTTP_PORT) -> ThreadingHTTPServer:
+    """Serve the interactions another service passes on. Bolt checks each signature."""
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def do_POST(self) -> None:
+            if self.path != HTTP_PATH:
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                length = -1
+            if not 0 <= length <= HTTP_MAX_BODY_BYTES:
+                self.send_error(413)
+                return
+            resp = app.dispatch(
+                BoltRequest(
+                    body=self.rfile.read(length).decode("utf-8", "replace"),
+                    headers=dict(self.headers.items()),
+                )
+            )
+            data = (resp.body or "").encode()
+            self.send_response(resp.status)
+            for name, values in resp.headers.items():
+                if name.lower() != "content-length":
+                    for value in values:
+                        self.send_header(name, value)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args) -> None:
+            logger.debug("slackd: http " + format, *args)
+
+    return ThreadingHTTPServer(("", port), Handler)
+
+
+def _serve_http(app: App) -> None:
+    server = http_server(app)
+    thread = threading.Thread(target=server.serve_forever, name="slackd-http", daemon=True)
+    thread.start()
+    logger.info("slackd: serving %s on port %d", HTTP_PATH, HTTP_PORT)
+    _touch_heartbeat()
+    while True:
+        time.sleep(HEARTBEAT_INTERVAL_SECONDS)
+        if thread.is_alive():
+            _touch_heartbeat()
+        else:
+            logger.warning("slackd: http server is down, withholding the heartbeat")
+
+
 def run(cfg: Config) -> None:
-    """Hold the socket. Kubernetes restarts us if the heartbeat goes stale.
+    """Listen for clicks, over the socket or over HTTP. Kubernetes restarts us if the heartbeat goes stale.
 
     ``connect()`` rather than ``start()``: start() blocks forever, so the only
     heartbeats would be the ones the interaction handlers write, and on a quiet
@@ -440,6 +511,12 @@ def run(cfg: Config) -> None:
     with store.connect(cfg.database_url) as conn:
         store.ensure_schema(conn)
     app = build_app(cfg)
+    if cfg.slack_signing_secret:
+        logger.info(
+            "slackd: starting (dry_run=%s, approvers=%d)", cfg.dry_run, len(cfg.approver_ids)
+        )
+        _serve_http(app)
+        return
     handler = SocketModeHandler(app, cfg.slack_app_token)
     logger.info("slackd: connecting (dry_run=%s, approvers=%d)", cfg.dry_run, len(cfg.approver_ids))
     handler.connect()

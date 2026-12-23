@@ -1,8 +1,9 @@
 {{- if .Values.slackd.enabled }}
 {{/*
-slackd — the Slack Socket Mode listener.
+slackd — the Slack click listener.
 
-No Service and no Ingress by design: Socket Mode opens an outbound WebSocket,
+With slackd.http.enabled it serves a ClusterIP Service (service.yaml) instead.
+Otherwise no Service and no Ingress by design: Socket Mode opens an outbound WebSocket,
 so there is nothing to route to and nothing to expose. That also removes the
 Ingress, the tunnel rule, the DNS record and the signing secret that an HTTP
 Slack app would need.
@@ -77,7 +78,13 @@ spec:
           env:
             {{- $env | nindent 12 }}
           {{- end }}
-          # No ports: nothing listens. slackd writes decisions to Postgres and
+          {{- if .Values.slackd.http.enabled }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- end }}
+          # slackd writes decisions to Postgres and
           # the build CronJob does the browser work, so this process can never
           # submit a claim on its own.
           livenessProbe:
