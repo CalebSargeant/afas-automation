@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.12.0 (2026-12-23)
+
+### Features
+
+- Take Slack clicks over in-cluster HTTP when another service holds the socket
+  ([#69](https://github.com/CalebSargeant/afas-automation/pull/69),
+  [`0925bf8`](https://github.com/CalebSargeant/afas-automation/commit/0925bf86f159482e3c88ff84452a106fb9c7e662))
+
+
 ## v1.11.4 (2026-12-23)
 
 ### Bug Fixes
