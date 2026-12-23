@@ -549,7 +549,9 @@ def _attach(page: Page, line: ReceiptLine) -> None:
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("insite: file components %s", before)
-        raise PortalChanged(f"{CHOOSE_FILES!r} in {RECEIPT_FILES} opened no file chooser") from exc
+        raise PortalChanged(
+            f"could not attach the photo through {CHOOSE_FILES!r} in {RECEIPT_FILES}"
+        ) from exc
     for _ in range(ROUTE_POLLS):
         page.wait_for_timeout(1_500)
         if _shows_file(page, line.file_name, before["widgets"]):
