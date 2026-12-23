@@ -502,8 +502,8 @@ def verify_receipt(row: dict[str, str], line: ReceiptLine) -> None:
         )
 
 
-# Text of every file component and visible alert, through open shadow roots. File
-# names and widget labels only: the form's values are not in these elements.
+# Through open shadow roots: the text of every file component, visible alerts, file
+# inputs, and the page's text nodes, so an upload is seen wherever the form lists it.
 _FILE_WIDGET_JS = r"""
 () => {
   const out = {widgets: {}, alerts: [], inputs: [], texts: []};
@@ -515,9 +515,12 @@ _FILE_WIDGET_JS = r"""
   const clean = t => t.replace(/\s+/g, ' ').trim().slice(0, 300);
   (function walk(root) {
     for (const el of root.querySelectorAll('*')) {
-      for (const c of el.childNodes) {
-        const t = c.nodeType === 3 ? clean(c.textContent) : '';
-        if (t && out.texts.length < 2000) out.texts.push(t.slice(0, 120));
+      // An alert naming the file is not the file attached.
+      if (!el.closest('[role="alert"]')) {
+        for (const c of el.childNodes) {
+          const t = c.nodeType === 3 ? clean(c.textContent) : '';
+          if (t && out.texts.length < 5000) out.texts.push(t.slice(0, 120));
+        }
       }
       const id = el.id || '';
       if (/File/.test(id)) out.widgets[id] = clean(text(el));
@@ -565,7 +568,7 @@ def _attach(page: Page, line: ReceiptLine) -> None:
             return
     after = page.evaluate(_FILE_WIDGET_JS)
     seen = set(before.pop("texts"))
-    added = [t for t in after.pop("texts") if t not in seen][:20]
+    added = [t[:60] for t in after.pop("texts") if t not in seen][:20]
     logger.warning("insite: file components before %s, after %s, new text %s", before, after, added)
     raise PortalChanged(
         f"the form does not show the attached file {line.file_name!r} "
