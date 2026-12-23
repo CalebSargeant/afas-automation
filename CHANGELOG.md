@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v1.12.2 (2026-12-23)
+
+### Bug Fixes
+
+- An alert naming the photo does not count as the photo attached
+  ([#71](https://github.com/CalebSargeant/afas-automation/pull/71),
+  [`b0728a9`](https://github.com/CalebSargeant/afas-automation/commit/b0728a92fb772ddf514b9bf86c2e0cca171efc24))
+
+- Find the receipt photo anywhere on the form
+  ([#71](https://github.com/CalebSargeant/afas-automation/pull/71),
+  [`b0728a9`](https://github.com/CalebSargeant/afas-automation/commit/b0728a92fb772ddf514b9bf86c2e0cca171efc24))
+
+- Find the receipt photo anywhere on the form and give the upload longer
+  ([#71](https://github.com/CalebSargeant/afas-automation/pull/71),
+  [`b0728a9`](https://github.com/CalebSargeant/afas-automation/commit/b0728a92fb772ddf514b9bf86c2e0cca171efc24))
+
+
 ## v1.12.1 (2026-12-23)
 
 ### Bug Fixes
