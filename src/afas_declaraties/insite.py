@@ -501,7 +501,7 @@ def verify_receipt(row: dict[str, str], line: ReceiptLine) -> None:
 # names and widget labels only: the form's values are not in these elements.
 _FILE_WIDGET_JS = r"""
 () => {
-  const out = {widgets: [], alerts: []};
+  const out = {widgets: {}, alerts: []};
   const text = n => {
     let t = '';
     for (const c of n.childNodes) t += c.nodeType === 3 ? c.textContent : text(c);
@@ -511,7 +511,7 @@ _FILE_WIDGET_JS = r"""
   (function walk(root) {
     for (const el of root.querySelectorAll('*')) {
       const id = el.id || '';
-      if (/File/.test(id)) out.widgets.push(id + ': ' + clean(text(el)));
+      if (/File/.test(id)) out.widgets[id] = clean(text(el));
       if (el.getAttribute('role') === 'alert' && el.offsetParent) {
         const t = clean(text(el));
         if (t) out.alerts.push(t);
@@ -524,13 +524,13 @@ _FILE_WIDGET_JS = r"""
 """
 
 
-def _shows_file(page: Page, file_name: str) -> bool:
-    """The name, or its start where the form cuts a long name short."""
+def _shows_file(page: Page, file_name: str, before: dict[str, str]) -> bool:
+    """A file component whose text changed now shows the name, or its start
+    where the form cuts a long name short."""
+    stem = file_name.rsplit(".", 1)[0]
+    wanted = stem[:12] if len(stem) >= 8 else file_name
     widgets = page.evaluate(_FILE_WIDGET_JS)["widgets"]
-    head = file_name.rsplit(".", 1)[0][:12]
-    return page.get_by_text(file_name, exact=False).count() > 0 or any(
-        head in widget for widget in widgets
-    )
+    return any(wanted in text for wid, text in widgets.items() if text != before.get(wid))
 
 
 def _attach(page: Page, line: ReceiptLine) -> None:
@@ -544,13 +544,13 @@ def _attach(page: Page, line: ReceiptLine) -> None:
         raise PortalChanged(f"no file input at {RECEIPT_FILES}") from exc
     for _ in range(ROUTE_POLLS):
         page.wait_for_timeout(1_500)
-        if _shows_file(page, line.file_name):
+        if _shows_file(page, line.file_name, before["widgets"]):
             return
     after = page.evaluate(_FILE_WIDGET_JS)
     logger.warning("insite: file components before %s, after %s", before, after)
     raise PortalChanged(
         f"the form does not show the attached file {line.file_name!r} "
-        f"({len(line.file_data)} bytes); alerts {after['alerts']}"
+        f"({len(line.file_data)} bytes), see the log for what the form shows"
     )
 
 
