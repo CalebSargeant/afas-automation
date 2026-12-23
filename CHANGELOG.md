@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v1.11.3 (2026-12-23)
+
+### Bug Fixes
+
+- Find the receipt photo by the file component's text
+  ([#67](https://github.com/CalebSargeant/afas-automation/pull/67),
+  [`0e114cc`](https://github.com/CalebSargeant/afas-automation/commit/0e114cc2eb8caffedb242c7ac9ea15f63eb22bdf))
+
+- Find the receipt photo by the file component's text, and log what it shows when it can't
+  ([#67](https://github.com/CalebSargeant/afas-automation/pull/67),
+  [`0e114cc`](https://github.com/CalebSargeant/afas-automation/commit/0e114cc2eb8caffedb242c7ac9ea15f63eb22bdf))
+
+- Match the photo only in file component text that changed
+  ([#67](https://github.com/CalebSargeant/afas-automation/pull/67),
+  [`0e114cc`](https://github.com/CalebSargeant/afas-automation/commit/0e114cc2eb8caffedb242c7ac9ea15f63eb22bdf))
+
+
 ## v1.11.2 (2026-12-20)
 
 ### Bug Fixes
