@@ -98,6 +98,17 @@ class Config:
     #: receipts off. Aanmaken on that form files the claim: there is no draft.
     parking_form: str = ""
 
+    #: Leave. The request form's path; empty turns booking leave off.
+    leave_page: str = ""
+    #: The list of leave AFAS holds, read so a booked day is never asked for again.
+    leave_list_page: str = ""
+    #: Where parental leave is requested, linked from a weekly series card.
+    parental_leave_page: str = ""
+    #: The weekdays a weekly series of leave is parental leave, Monday 0.
+    parental_weekdays: frozenset[int] = field(default_factory=frozenset)
+    #: How far ahead the calendar is read for leave.
+    leave_horizon_weeks: int = 26
+
     #: On when another service holds the Slack app's socket and passes the
     #: clicks on: slackd then serves them over HTTP, checked with the signing
     #: secret, instead of opening a Socket Mode connection of its own.
@@ -178,6 +189,11 @@ class Config:
             trip_page=os.environ.get("TRIP_PAGE_PATH", "").strip(),
             trip_transport=os.environ.get("TRIP_TRANSPORT", "").strip(),
             parking_form=os.environ.get("PARKING_FORM", "").strip(),
+            leave_page=os.environ.get("LEAVE_PAGE_PATH", "").strip(),
+            leave_list_page=os.environ.get("LEAVE_LIST_PATH", "").strip(),
+            parental_leave_page=os.environ.get("PARENTAL_LEAVE_PATH", "").strip(),
+            parental_weekdays=_weekdays("PARENTAL_LEAVE_WEEKDAYS"),
+            leave_horizon_weeks=int(os.environ.get("LEAVE_HORIZON_WEEKS", "26")),
             slack_http=_bool("SLACK_HTTP", False),
             slack_signing_secret=os.environ.get("SLACK_SIGNING_SECRET", "").strip(),
         )

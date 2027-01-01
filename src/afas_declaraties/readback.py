@@ -246,6 +246,57 @@ def read_lines(page: Page, host: str, path: str) -> list[FiledLine]:
     raise PortalChanged(f"the claim list was still paging after {MAX_PAGES} pages")
 
 
+_LEAVE_HEADER = re.compile(r"Begin\s+Eind\s+Uren\s+Dagen\s+Soort")
+_LEAVE_SPAN = re.compile(r"(\d{2}-\d{2}-\d{4}) \d{1,2}:\d{2}\s+(\d{2}-\d{2}-\d{4}) \d{1,2}:\d{2}")
+
+
+def parse_leave(text: str) -> set[tuple[date, date]]:
+    """Leave AFAS holds, as (first, last) days, from one page of the leave list.
+
+    Columns: Jaar, Begin, Eind, Uren, Dagen, Soort, Reden. A date this cannot pair
+    up raises, because a booked day read as free would be asked for twice.
+    """
+    grids = _LEAVE_HEADER.split(text)
+    if len(grids) < 2:
+        raise PortalChanged("the leave list did not render the expected columns")
+    spans: set[tuple[date, date]] = set()
+    for grid in grids[1:]:
+        found = _LEAVE_SPAN.findall(grid)
+        if len(_DATE.findall(grid)) != 2 * len(found):
+            raise PortalChanged(f"the leave list holds {len(found)} readable row(s) and more dates")
+        for first, last in found:
+            spans.add(
+                (
+                    datetime.strptime(first, "%d-%m-%Y").date(),
+                    datetime.strptime(last, "%d-%m-%Y").date(),
+                )
+            )
+    return spans
+
+
+def read_leave(page: Page, host: str, path: str) -> set[tuple[date, date]]:
+    """Every leave span on the leave list, across its pages, the way read_lines reads."""
+    if not path:
+        raise ConfigError("LEAVE_LIST_PATH is required to read the leave AFAS holds")
+
+    page.goto(f"https://{host}{path}", wait_until="domcontentloaded", timeout=90_000)
+    page.wait_for_timeout(7_000)
+    spans: set[tuple[date, date]] = set()
+    text, _back = _rewind(page, page.inner_text("body"))
+    for turned in range(MAX_PAGES):
+        spans |= parse_leave(text)
+        live = _live_pagers(page, NEXT_PAGE)
+        if not live:
+            text = _settle(page, text)
+            spans |= parse_leave(text)
+            live = _live_pagers(page, NEXT_PAGE)
+        if not live:
+            logger.info("readback: %d leave span(s) on %d page(s)", len(spans), turned + 1)
+            return spans
+        text = _turn_page(page, live[0], text, NEXT_PAGE)
+    raise PortalChanged(f"the leave list was still paging after {MAX_PAGES} pages")
+
+
 def complete(lines: list[FiledLine], filed: Iterable[date]) -> list[FiledLine]:
     """``lines``, if they hold every day AFAS is known to hold as filed.
 

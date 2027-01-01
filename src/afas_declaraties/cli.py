@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urljoin
 
-from . import calendar_mcp, documents, explore, store
+from . import calendar_mcp, documents, explore, leave, store
 from .alerts import alert, notify
 from .calendar_owa import read_week
 from .classify import ClassifierConfig, ahead_mismatch, classify_day, plan_ahead
@@ -31,10 +31,12 @@ from .insite import (
     add_row,
     confirm_row,
     create_draft,
+    fill_leave,
     fill_receipt,
     fill_row,
     fill_trip,
     open_task_for,
+    send_leave,
     submit_declaration,
 )
 from .models import (
@@ -52,6 +54,7 @@ from .readback import (
     FiledLine,
     complete,
     position,
+    read_leave,
     read_lines,
     receipt_position,
     trip_position,
@@ -60,7 +63,10 @@ from .session import credentials, open_session
 from .slack_blocks import (
     add_receipt_button,
     approval_card,
+    decided_card,
+    leave_card,
     receipt_card,
+    series_card,
     trip_card,
     weekly_digest,
 )
@@ -78,7 +84,9 @@ _UNSETTLED_STATES = {"in_flight", "needs_reconciliation"}
 #: A card is out and the next move is a human's.
 _WAITING_STATES = {"awaiting_approval", "approved", "rejected"}
 #: The commands a schedule runs, so nobody is watching their terminal.
-_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf", "ahead", "explore"}
+_JOBS = {"classify", "digest", "build", "submit", "jaaropgaaf", "ahead", "explore", "leave"}
+#: Days before today the leave run reads, so a request approved late still files whole.
+LEAVE_LOOKBACK_DAYS = 14
 
 
 def _classifier(cfg: Config) -> ClassifierConfig:
@@ -1154,6 +1162,285 @@ def cmd_ahead(cfg: Config, args) -> int:
     return 0
 
 
+def _leave_url(cfg: Config, path: str) -> str:
+    return f"https://{cfg.insite_host}{path}" if path else ""
+
+
+def _leave_blocks(row: dict) -> list[dict]:
+    return leave_card(
+        row_id=row["id"],
+        first=row["first_day"],
+        last=row["last_day"],
+        days=len(leave.days(row["first_day"], row["last_day"])),
+        hours=row["hours"],
+        balance=row["balance"],
+    )
+
+
+def _leave_span(row: dict) -> str:
+    return f"leave {row['first_day']:%d-%m-%Y}..{row['last_day']:%d-%m-%Y}"
+
+
+def _leave_slack(cfg: Config, row: dict, *, reply: str = "", outcome: str = "") -> None:
+    """Say it on the request's card. A failed post loses a message, never a state."""
+    if not row.get("slack_ts"):
+        return
+    try:
+        if outcome:
+            _slack(cfg).chat_update(
+                channel=cfg.slack_channel,
+                ts=row["slack_ts"],
+                text=outcome,
+                blocks=decided_card(_leave_blocks(row), outcome),
+            )
+        if reply:
+            _slack(cfg).chat_postMessage(
+                channel=cfg.slack_channel, thread_ts=row["slack_ts"], text=reply
+            )
+    except Exception:  # noqa: BLE001
+        logger.exception("leave: could not update the card for row %s", row["id"])
+
+
+def _settle_leave(cfg: Config, conn, rows: list[dict], booked: set[date]) -> None:
+    """Requests AFAS now shows are booked. A click that left no trace is for a human."""
+    settles = leave.OPEN | _UNSETTLED_STATES | {"requested"}
+    for row in rows:
+        if row["kind"] != "range" or row["state"] not in settles:
+            continue
+        if set(leave.days(row["first_day"], row["last_day"])) <= booked:
+            was = row["state"]
+            store.set_leave_state(conn, row["id"], "booked", was=[was])
+            row["state"] = "booked"
+            if was in leave.OPEN:
+                _leave_slack(
+                    cfg,
+                    row,
+                    outcome=":white_check_mark: AFAS already holds this leave, so "
+                    "nothing is filed.",
+                )
+        elif row["state"] == "in_flight":
+            store.set_leave_state(conn, row["id"], "needs_reconciliation", was=["in_flight"])
+            row["state"] = "needs_reconciliation"
+            alert(
+                cfg,
+                f"{_leave_span(row)}: a run stopped during the click that files it, and AFAS "
+                "does not list it. Check AFAS; it is not filed again.",
+            )
+
+
+def _file_leave(cfg: Config, conn, page, row: dict) -> bool:
+    """File one approved request, if AFAS still counts it as the card did."""
+    span = _leave_span(row)
+    try:
+        hours, _balance = fill_leave(
+            page, _leave_url(cfg, cfg.leave_page), row["first_day"], row["last_day"]
+        )
+    except Exception as exc:  # noqa: BLE001 - nothing was clicked
+        logger.exception("leave: %s", span)
+        store.set_leave_state(conn, row["id"], "approved", was=["approved"], error=_failure(exc))
+        alert(cfg, f"{span}: not filed, {_failure(exc)}. It stays approved for the next run.")
+        return False
+    if hours != row["hours"]:
+        store.set_leave_state(conn, row["id"], "stale", was=["approved"])
+        _leave_slack(
+            cfg,
+            row,
+            outcome=f":warning: Not filed: AFAS now counts {hours} hours for this, not "
+            f"{row['hours']}. A new card follows.",
+        )
+        return True
+    if not store.set_leave_state(conn, row["id"], "in_flight", was=["approved"]):
+        return True
+    try:
+        closed = send_leave(page)
+    except Exception as exc:  # noqa: BLE001 - the click may have landed
+        logger.exception("leave: %s", span)
+        store.set_leave_state(
+            conn, row["id"], "needs_reconciliation", was=["in_flight"], error=_failure(exc)
+        )
+        alert(
+            cfg,
+            f"{span}: stopped during the click that files it, {_failure(exc)}. Check AFAS; "
+            "it is not filed again.",
+        )
+        return False
+    if not closed:
+        store.set_leave_state(
+            conn, row["id"], "needs_reconciliation", was=["in_flight"], error="form stayed open"
+        )
+        alert(
+            cfg,
+            f"{span}: AFAS kept the form open after the click, so it most likely refused it. "
+            "Check AFAS; it is not filed again.",
+        )
+        return False
+    store.set_leave_state(conn, row["id"], "requested", was=["in_flight"])
+    _leave_slack(cfg, row, reply=":outbox_tray: Filed in AFAS. It waits for your manager there.")
+    return True
+
+
+def _ask_leave(cfg: Config, conn, page, first: date, last: date) -> bool:
+    """Put one new stretch of leave to Slack, with the hours AFAS counts for it."""
+    try:
+        hours, balance = fill_leave(page, _leave_url(cfg, cfg.leave_page), first, last)
+    except Exception as exc:  # noqa: BLE001 - nothing was clicked
+        logger.exception("leave: %s..%s", first, last)
+        _alert_once(
+            cfg,
+            conn,
+            f"leave-form:{first}:{last}",
+            f"leave {first:%d-%m-%Y}..{last:%d-%m-%Y}: the AFAS form would not take it, so it "
+            f"is not put to you: {_failure(exc)}",
+        )
+        return False
+    row_id = store.add_leave(
+        conn, "range", first, last, "awaiting_approval", hours=hours, balance=balance
+    )
+    row = {"id": row_id, "first_day": first, "last_day": last, "hours": hours, "balance": balance}
+    try:
+        resp = _slack(cfg).chat_postMessage(
+            channel=cfg.slack_channel,
+            text=f"Leave request {first}..{last}",
+            blocks=_leave_blocks(row),
+        )
+    except Exception as exc:  # noqa: BLE001 - no card, so nobody can approve it
+        logger.exception("leave: could not post the card for %s..%s", first, last)
+        store.set_leave_state(conn, row_id, "stale", was=["awaiting_approval"], error=_failure(exc))
+        return False
+    store.set_leave_slack_ts(conn, row_id, resp["ts"])
+    return True
+
+
+def _post_series(cfg: Config, conn, s: leave.Series) -> bool:
+    row_id = store.add_leave(
+        conn, "weekly", s.first, s.last, "posted", weekday=s.weekday, open_ended=s.open_ended
+    )
+    parental = s.weekday in cfg.parental_weekdays
+    try:
+        resp = _slack(cfg).chat_postMessage(
+            channel=cfg.slack_channel,
+            text=f"Weekly leave from {s.first}",
+            blocks=series_card(
+                first=s.first,
+                last=s.last,
+                weekday=s.weekday,
+                open_ended=s.open_ended,
+                parental=parental,
+                link=_leave_url(cfg, cfg.parental_leave_page) if parental else "",
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("leave: could not post the series from %s", s.first)
+        store.set_leave_state(conn, row_id, "stale", was=["posted"], error=_failure(exc))
+        return False
+    store.set_leave_slack_ts(conn, row_id, resp["ts"])
+    return True
+
+
+def _rehearse_leave(cfg: Config, page, p: leave.Plan, approved: list[dict]) -> int:
+    """DRY_RUN: fill every form the live run would, and log what AFAS counts. Writes nothing."""
+    ok = True
+    todo = p.ranges + [(r["first_day"], r["last_day"]) for r in approved]
+    for first, last in todo:
+        try:
+            hours, _balance = fill_leave(page, _leave_url(cfg, cfg.leave_page), first, last)
+        except Exception:  # noqa: BLE001
+            logger.exception("leave: dry run, %s..%s", first, last)
+            ok = False
+            continue
+        logger.info("leave: dry run, %s..%s is %s hours in AFAS", first, last, hours)
+    for s in p.series:
+        logger.info("leave: dry run, weekly series %s", s)
+    return 0 if ok else 1
+
+
+def cmd_leave(cfg: Config, args) -> int:
+    """Book the calendar's leave in AFAS, each request approved in Slack first.
+
+    Each new stretch of leave goes to Slack as one request, and a day off every
+    week as one series, which is filed by hand. A run files only what was
+    approved on its own card, and only while AFAS counts it as the card did.
+    """
+    if not cfg.leave_page:
+        logger.info("leave: LEAVE_PAGE_PATH is not set, so no leave is booked")
+        return 0
+    if not cfg.dry_run:
+        cfg.require_slack()
+    today = date.today()
+    start = today - timedelta(days=LEAVE_LOOKBACK_DAYS)
+    end = today + timedelta(weeks=cfg.leave_horizon_weeks)
+    ok = True
+    with store.connect(cfg.database_url) as conn:
+        store.ensure_schema(conn)
+        with store.browser_lock(conn) as got:
+            if not got:
+                return _lock_held(cfg, "leave")
+            events, unread, problem = _read_calendar(cfg, start, end)
+            if unread:
+                # A day that was not read could hold leave, or no longer hold it.
+                alert(
+                    cfg,
+                    f"`leave`: the calendar could not be read for {min(unread):%d-%m}.."
+                    f"{max(unread):%d-%m}" + (f" ({problem})" if problem else "") + ". "
+                    "Nothing was asked for or filed.",
+                )
+                return 1
+            days_off = {e.day for e in events if e.is_leave(cfg.leave_prefixes)}
+            with contextlib.ExitStack() as stack:
+                page = _portal(cfg, stack, "leave", "nothing was filed")
+                if page is None:
+                    return 1
+                spans = read_leave(page, cfg.insite_host, cfg.leave_list_page)
+                booked = {d for first, last in spans for d in leave.days(first, last)}
+                rows = store.leave_rows(conn, start)
+                if not cfg.dry_run:
+                    _settle_leave(cfg, conn, rows, booked)
+                p = leave.plan(days_off, booked, rows, start, end)
+                approved = [
+                    r
+                    for r in rows
+                    if r["kind"] == "range" and r["state"] == "approved" and r["id"] not in p.stale
+                ]
+                logger.info(
+                    "leave: %d leave days in the calendar, %d spans in AFAS; %d new, %d stale, "
+                    "%d approved, %d new series, %d moved",
+                    len(days_off),
+                    len(spans),
+                    len(p.ranges),
+                    len(p.stale),
+                    len(approved),
+                    len(p.series),
+                    len(p.moved),
+                )
+                if cfg.dry_run:
+                    return _rehearse_leave(cfg, page, p, approved)
+
+                by_id = {r["id"]: r for r in rows}
+                for row_id in p.stale:
+                    if store.set_leave_state(conn, row_id, "stale", was=leave.OPEN):
+                        _leave_slack(
+                            cfg,
+                            by_id[row_id],
+                            outcome=":wastebasket: The calendar no longer shows this leave as "
+                            "it is here, so nothing was filed. A new card follows if it changed.",
+                        )
+                for row in approved:
+                    ok = _file_leave(cfg, conn, page, row) and ok
+                for first, last in p.ranges:
+                    ok = _ask_leave(cfg, conn, page, first, last) and ok
+                for s in p.series:
+                    ok = _post_series(cfg, conn, s) and ok
+                for row_id, s in p.moved:
+                    row = by_id[row_id]
+                    store.move_leave_series(conn, row_id, s.last, s.open_ended)
+                    if row["open_ended"] and s.open_ended:
+                        continue
+                    day = calendar.day_name[s.weekday]
+                    when = "run on past" if s.open_ended else "end on"
+                    _leave_slack(cfg, row, reply=f"The {day}s now {when} {s.last:%d-%m-%Y}.")
+    return 0 if ok else 1
+
+
 def cmd_slackd(cfg: Config, args) -> int:
     from .slackd import run
 
@@ -1822,6 +2109,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--actor", default="cli")
     p.add_argument("--run", action="store_true", help="plan and build what was asked for")
     p.set_defaults(func=cmd_ahead)
+
+    p = sub.add_parser("leave", help="book the calendar's leave in AFAS, approved in Slack")
+    p.set_defaults(func=cmd_leave)
 
     p = sub.add_parser("explore", help="log a page's links, fields and actions; clicks nothing")
     p.add_argument("paths", nargs="*", help="InSite paths (default: CLAIMS_PAGE_PATH)")

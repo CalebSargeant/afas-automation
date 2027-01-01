@@ -38,6 +38,8 @@ from .slack_blocks import (
     AHEAD,
     APPROVE,
     CORRECT,
+    LEAVE_APPROVE,
+    LEAVE_REJECT,
     MODAL_CALLBACK,
     RECEIPT_CALLBACK,
     REJECT,
@@ -255,6 +257,49 @@ def build_app(cfg: Config) -> App:
                 "to approve follows."
             )
         client.chat_postMessage(channel=channel, thread_ts=body["message"]["ts"], text=text)
+
+    @app.action(LEAVE_APPROVE)
+    @app.action(LEAVE_REJECT)
+    def handle_leave(ack, body, client):
+        """Decide one leave request. The leave job files an approved one on its next run."""
+        ack()
+        _touch_heartbeat()
+        user, channel = body["user"]["id"], body["channel"]["id"]
+        action = body["actions"][0]
+        if not authorised(user):
+            client.chat_postEphemeral(
+                channel=channel, user=user, text="You are not on the approver list."
+            )
+            return
+        if not once(body, action["action_id"], user):
+            return
+        if not action["value"].isdigit():
+            logger.error("slackd: malformed leave value %r", action["value"])
+            client.chat_postEphemeral(
+                channel=channel, user=user, text="Invalid button value; nothing done."
+            )
+            return
+        approve = action["action_id"] == LEAVE_APPROVE
+        with store.connect(cfg.database_url) as conn:
+            ok = store.decide_leave(conn, int(action["value"]), user, approve)
+        if not ok:
+            client.chat_postEphemeral(
+                channel=channel,
+                user=user,
+                text=":warning: Nothing done: this request is no longer waiting for a decision.",
+            )
+            return
+        outcome = (
+            f":white_check_mark: Approved by <@{user}>. Filed in AFAS with the next leave run."
+            if approve
+            else f":x: Rejected by <@{user}>. Nothing will be filed."
+        )
+        client.chat_update(
+            channel=channel,
+            ts=body["message"]["ts"],
+            text=outcome,
+            blocks=decided_card(body["message"].get("blocks") or [], outcome),
+        )
 
     @app.view(MODAL_CALLBACK)
     def handle_corrections(ack, body, view, client):

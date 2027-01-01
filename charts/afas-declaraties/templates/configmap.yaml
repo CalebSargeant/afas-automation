@@ -70,6 +70,21 @@ data:
   {{- with .Values.config.parkingForm }}
   PARKING_FORM: {{ . | quote }}
   {{- end }}
+  {{- with .Values.config.leavePagePath }}
+  LEAVE_PAGE_PATH: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.leaveListPath }}
+  LEAVE_LIST_PATH: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.parentalLeavePath }}
+  PARENTAL_LEAVE_PATH: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.parentalLeaveWeekdays }}
+  PARENTAL_LEAVE_WEEKDAYS: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.leaveHorizonWeeks }}
+  LEAVE_HORIZON_WEEKS: {{ . | toString | quote }}
+  {{- end }}
   {{- range $key, $value := .Values.config.extra }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

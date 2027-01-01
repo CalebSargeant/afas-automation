@@ -20,7 +20,7 @@
 | Slack blocks | `src/afas_declaraties/slack_blocks.py` | `weekly_digest()`, `approval_card()`, `decided_card()`. Pure. |
 | Slack daemon | `src/afas_declaraties/slackd.py` | Socket Mode app and the `/tmp/healthy` heartbeat. |
 | Jaaropgaaf | `src/afas_declaraties/documents.py` | Picks the year's jaaropgaaf link, fetches it over the signed-in context and posts it to the tax pack. `pick()` is pure. |
-| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`, `ahead`. |
+| CLI | `src/afas_declaraties/cli.py` | `classify`, `digest`, `build`, `submit`, `jaaropgaaf`, `slackd`, `override`, `trip`, `ahead`, `leave`. |
 | Recon tooling | `scripts/` | `bootstrap_session.py`, `explore_insite.py`. Dev only. |
 | Chart | `charts/afas-declaraties/` | In-repo Helm chart, released with the image. |
 
@@ -246,6 +246,39 @@ day, leave on either) is said once in Slack. A day not yet submitted also goes t
 `needs_input` with the reason `ahead_mismatch`, which voids any approval for it.
 A submitted day is left exactly as it is, and the message says to correct it with
 the manager.
+
+### Leave from the calendar
+
+The calendar says when leave is taken; AFAS only records it. The `leave` job
+reads the calendar from two weeks back to `LEAVE_HORIZON_WEEKS` ahead, then signs
+in to AFAS and reads the leave overview. A calendar it could not read for any day
+ends the run before AFAS is touched: a day not read could hold leave or no longer
+hold it.
+
+`leave.plan()` has no I/O. It takes the calendar's leave days, the days AFAS
+holds and the `leave_request` rows, and answers:
+
+- new stretches of consecutive working days not yet asked for, one request each;
+- rows still waiting whose days the calendar no longer shows as they were, which
+  become `stale`;
+- the same weekday off for `SERIES_MIN` weeks or more, as one weekly series, and
+  a series whose end moved.
+
+A request is `awaiting_approval` with a card that shows the hours and balance
+AFAS counted when the form was filled but not sent. **Approve and file** moves it
+to `approved` in `slackd`, which never drives a browser. The next run files it:
+
+1. Fills the form again. If AFAS now counts different hours, the row goes
+   `stale` and the next run puts a new card.
+2. Writes `in_flight`, clicks, and writes `requested` once the form closes. A
+   click that raised, or a form that stayed open, is `needs_reconciliation` and
+   an alert, and it is never clicked again.
+3. Reads AFAS on every run. A request AFAS lists is `booked`, and one still
+   waiting that AFAS already holds is closed on its card without filing.
+
+A weekly series has no buttons: AFAS files a weekly day as one series through a
+separate flow, so its card says where. A weekday in `PARENTAL_LEAVE_WEEKDAYS` is
+parental leave and its card links to `PARENTAL_LEAVE_PATH`.
 
 ### Alerts
 

@@ -166,6 +166,20 @@ config:
   # The Slack app needs the files:read bot scope to read the photo.
   parkingForm: ""
 
+  # Leave booked from the calendar (jobs.leave). Empty leavePagePath keeps it
+  # off. Each stretch of "Leave/verlof" all-day events becomes one vacation
+  # request with its own Slack card, and only an approved one is filed. The
+  # paths are the vacation request form, the leave overview it reads so it never
+  # asks twice, and the parental leave portal the series card links to.
+  # parentalLeaveWeekdays (mon..fri) names the weekly day off that is parental
+  # leave; a weekly day off is put as one series and filed by hand.
+  # leaveHorizonWeeks is how far ahead it looks (26 when empty).
+  leavePagePath: ""
+  leaveListPath: ""
+  parentalLeavePath: ""
+  parentalLeaveWeekdays: ""
+  leaveHorizonWeeks: ""
+
   # Free-form extra ConfigMap keys: KEY: value, rendered verbatim.
   extra: {}
 
@@ -443,6 +457,35 @@ jobs:
     args:
       - ahead
       - --run
+    resources:
+      requests:
+        cpu: 300m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1536Mi
+
+  # Leave from the calendar, once a working day before the office opens. Reads
+  # the calendar, then AFAS's leave overview, files the requests approved in
+  # Slack since the last run and posts a card for each new one. Off until
+  # config.leavePagePath is set. It signs in: give it the same nodeSelector.
+  leave:
+    enabled: false
+    schedule: "30 4 * * 1-5"
+    timeZone: Europe/Amsterdam
+    browser: true
+    concurrencyPolicy: Forbid
+    startingDeadlineSeconds: 600
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 3
+    backoffLimit: 0
+    activeDeadlineSeconds: 1800
+    command:
+      - python
+      - -m
+      - afas_declaraties.cli
+    args:
+      - leave
     resources:
       requests:
         cpu: 300m
