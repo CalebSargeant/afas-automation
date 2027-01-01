@@ -57,6 +57,20 @@ def test_same_month_range_parses():
     assert rendered_week(page) == (date(2026, 8, 24), date(2026, 8, 28))
 
 
+def test_week_across_new_year_parses():
+    """Outlook names both years when a week spans New Year. Missing that left every
+    night from 27 Dec unread, because navigation starts from the week on screen."""
+    page = FakePage(
+        [
+            "Go to previous week \nDecember 21 – 25, 2026",
+            "December 28, 2026 – January 1, 2027, Jump to a specific date or date range.",
+        ]
+    )
+    assert rendered_week(page) == (date(2026, 12, 28), date(2027, 1, 1))
+    one_year = FakePage(["December 28 – January 1, 2027, Jump to a specific date or date range."])
+    assert rendered_week(one_year) == (date(2026, 12, 28), date(2027, 1, 1))
+
+
 def test_returns_none_when_no_header_is_present():
     """Better to report "cannot tell" than to guess a week."""
     page = FakePage([EVENT])

@@ -114,9 +114,10 @@ _HARVEST_JS = """() => {
 #: The date-range header, e.g. "August 31 - September 4, 2026, Jump to a
 #: specific date or date range." It is the only reliable statement of which week
 #: is on screen: a week with no events yields no event labels at all, so the
-#: rendered range cannot be inferred from the events themselves.
+#: rendered range cannot be inferred from the events themselves. A week across
+#: New Year names both years: "December 28, 2026 - January 1, 2027".
 _RANGE_RE = re.compile(
-    r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2})\s*[\u2013\u2014-]\s*"
+    r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:,\s*(\d{4}))?\s*[\u2013\u2014-]\s*"
     r"(?:(" + "|".join(_MONTHS) + r")\s+)?(\d{1,2}),\s*(\d{4})",
     re.IGNORECASE,
 )
@@ -165,9 +166,11 @@ def _rendered_week_once(page) -> tuple[date, date] | None:
             m = _RANGE_RE.search(label)
             if not m:
                 continue
-            m1, d1, m2, d2, year = m.groups()
-            start = date(int(year), _MONTHS[m1.lower()], int(d1))
+            m1, d1, y1, m2, d2, year = m.groups()
+            start = date(int(y1 or year), _MONTHS[m1.lower()], int(d1))
             end = date(int(year), _MONTHS[(m2 or m1).lower()], int(d2))
+            if start > end:
+                start = start.replace(year=end.year - 1)
             return start, end
     return None
 
