@@ -86,7 +86,9 @@ JS_DUMP = r"""
 MENU_JS = r"""
 els => els.map(e => [
   e.getAttribute('value') || '',
-  (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+  [e.getAttribute('label'), e.getAttribute('aria-label'), e.textContent,
+   e.shadowRoot && e.shadowRoot.textContent]
+    .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80),
 ])
 """
 
