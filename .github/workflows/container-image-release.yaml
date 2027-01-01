@@ -46,6 +46,10 @@ jobs:
       # looked for afas-declaraties-app:pr-N while the build had pushed
       # afas-declaraties:pr-N, and every promotion failed with "not found".
       bake_target: app
+      # Native arm64, the platform that ships: under QEMU, Playwright 1.66's
+      # browser download dies with SIGILL, and only the native leg runs the
+      # Chromium selftest in the Dockerfile.
+      runner: ubuntu-24.04-arm
       platforms: linux/amd64,linux/arm64
       push: true
       force_version: ${{ github.event.release.tag_name || github.event.inputs.version || '' }}
