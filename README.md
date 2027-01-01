@@ -63,7 +63,7 @@ Every working day then gets a verdict:
 | Evidence | Verdict | Claim |
 |---|---|---|
 | Weekend or a configured non-working day | `absent` | none |
-| Out-of-office in the calendar, or leave in AFAS | `absent` | none |
+| Out-of-office or an all-day leave event (`LEAVE_SUBJECT_PREFIXES`) in the calendar, or leave in AFAS | `absent` | none |
 | Desk booking present (all-day + organiser + subject prefix) | `office` | commute |
 | No booking | `home` | working from home |
 | Calendar read degraded | `ambiguous` | ask a human |
