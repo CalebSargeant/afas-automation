@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v1.13.0 (2027-01-01)
+
+### Chores
+
+- **deps**: Bump playwright from 1.65.3 to 1.66.1
+  ([#62](https://github.com/CalebSargeant/afas-automation/pull/62),
+  [`f027891`](https://github.com/CalebSargeant/afas-automation/commit/f027891bd4a07c85a50bbe43bfe34910998002c5))
+
+### Documentation
+
+- Name the all-day leave marker in the rule tables
+  ([#76](https://github.com/CalebSargeant/afas-automation/pull/76),
+  [`b8e1414`](https://github.com/CalebSargeant/afas-automation/commit/b8e141497f9ce53f764da2b13d12bbf9e553954a))
+
+### Features
+
+- Read an all-day Leave/verlof event as leave
+  ([#76](https://github.com/CalebSargeant/afas-automation/pull/76),
+  [`b8e1414`](https://github.com/CalebSargeant/afas-automation/commit/b8e141497f9ce53f764da2b13d12bbf9e553954a))
+
+### Testing
+
+- Give the config fakes leave_prefixes
+  ([#76](https://github.com/CalebSargeant/afas-automation/pull/76),
+  [`b8e1414`](https://github.com/CalebSargeant/afas-automation/commit/b8e141497f9ce53f764da2b13d12bbf9e553954a))
+
+- Pin leave prefix case, suffix and env config
+  ([#76](https://github.com/CalebSargeant/afas-automation/pull/76),
+  [`b8e1414`](https://github.com/CalebSargeant/afas-automation/commit/b8e141497f9ce53f764da2b13d12bbf9e553954a))
+
+
 ## v1.12.3 (2027-01-01)
 
 ### Bug Fixes
