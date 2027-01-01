@@ -277,7 +277,7 @@ Evaluated in this order. The order is part of the design, not an accident.
 | 2 | Date in `excluded_dates` | `absent` | `public_holiday` |
 | 3 | **Calendar read degraded** | `ambiguous` | `calendar_degraded` |
 | 4 | On leave in AFAS | `absent` | `leave_in_afas` |
-| 5 | An out-of-office event in the calendar | `absent` | `leave_in_calendar` |
+| 5 | An out-of-office event, or an all-day event titled with a leave prefix, in the calendar | `absent` | `leave_in_calendar` |
 | 6 | A desk booking present | `office` | `booking_present` |
 | 7 | No booking, but a previous run froze this as office | `ambiguous` | `booking_withdrawn` |
 | 8 | No booking | `home` | `no_booking` |

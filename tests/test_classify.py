@@ -48,6 +48,37 @@ def test_out_of_office_beats_a_stale_booking():
     assert Reason.LEAVE_IN_CALENDAR in r.reasons
 
 
+def test_busy_all_day_leave_marker_is_leave():
+    """The user's own leave marker shows as busy, so it must not read as a home day."""
+    r = classify_day(
+        MON, [CalendarEvent(MON, "Leave/verlof", all_day=True, show_as="busy")], config=CFG
+    )
+    assert r.verdict is Verdict.ABSENT
+    assert Reason.LEAVE_IN_CALENDAR in r.reasons
+    timed = CalendarEvent(MON, "Leave/verlof", all_day=False, show_as="busy")
+    assert classify_day(MON, [timed], config=CFG).verdict is Verdict.HOME
+    cased = CalendarEvent(MON, "LEAVE/VERLOF papa dag", all_day=True, show_as="busy")
+    assert classify_day(MON, [cased], config=CFG).verdict is Verdict.ABSENT
+
+
+def test_configured_leave_prefixes_reach_the_classifier(monkeypatch):
+    from afas_declaraties import cli
+    from afas_declaraties.config import Config
+
+    for name, value in {
+        "DATABASE_URL": "postgresql://x/y",
+        "INSITE_HOST": "portal.example.invalid",
+        "COMMUTE_PAGE_PATH": "/c",
+        "HOME_PAGE_PATH": "/h",
+        "LEAVE_SUBJECT_PREFIXES": "Vakantie, Leave/verlof",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    config = cli._classifier(Config.from_env())
+    event = CalendarEvent(MON, "vakantie Spanje", all_day=True, show_as="busy")
+    assert classify_day(MON, [event], config=config).verdict is Verdict.ABSENT
+
+
 def test_afas_leave_beats_a_stale_booking():
     r = classify_day(MON, [booking()], config=CFG, on_leave_in_afas=True)
     assert r.verdict is Verdict.ABSENT

@@ -32,6 +32,7 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `REQUIRE_CALENDAR_EVENTS` | no | `true` | A working window with no calendar entries at all becomes a question, not a week at home. |
 | `BOOKING_ORGANISERS` | no | the desk-booking tool | Comma-separated organiser names that mark a desk booking. |
 | `BOOKING_SUBJECT_PREFIXES` | no | `Booking` | Comma-separated subject prefixes, case-insensitive. |
+| `LEAVE_SUBJECT_PREFIXES` | no | `Leave/verlof` | Subject prefixes of an all-day leave event, busy or not, case-insensitive. |
 | `BOOKING_WEEKDAYS` | for claiming ahead | - | The weekdays a desk is booked, e.g. `mon,thu`. Required by the `ahead` job. |
 | `EXCLUDED_DATES` | no | - | Comma-separated ISO dates never claimed. |
 | `OP_DOCKER_IMAGE` | no | - | Local dev only. See below. |

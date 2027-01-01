@@ -163,6 +163,11 @@ class CalendarEvent:
         subject = self.subject.lower()
         return any(subject.startswith(p.lower()) for p in prefixes)
 
+    def is_leave(self, prefixes: tuple[str, ...]) -> bool:
+        """An all-day event titled as leave. It may show as busy, so oof alone would miss it."""
+        subject = self.subject.lower()
+        return self.all_day and any(subject.startswith(p.lower()) for p in prefixes)
+
     @property
     def is_out_of_office(self) -> bool:
         return self.show_as.lower() == "oof"
