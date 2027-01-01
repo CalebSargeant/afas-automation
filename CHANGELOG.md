@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.15.0 (2027-01-01)
+
+### Features
+
+- **leave**: Book calendar leave in AFAS after a Slack approval
+  ([#79](https://github.com/CalebSargeant/afas-automation/pull/79),
+  [`14ca38e`](https://github.com/CalebSargeant/afas-automation/commit/14ca38e25fd17ddc36344d7c4800d21bb1747cd3))
+
+
 ## v1.14.0 (2027-01-01)
 
 ### Bug Fixes
