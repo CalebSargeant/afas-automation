@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v1.12.3 (2027-01-01)
+
+### Bug Fixes
+
+- Read the Outlook week header when the week spans New Year
+  ([#73](https://github.com/CalebSargeant/afas-automation/pull/73),
+  [`da78369`](https://github.com/CalebSargeant/afas-automation/commit/da783695cee3d17530cb2d90308552461a7f4c64))
+
+### Chores
+
+- **deps**: Bump the python-version group across 1 directory with 4 updates
+  ([#61](https://github.com/CalebSargeant/afas-automation/pull/61),
+  [`5be8bc7`](https://github.com/CalebSargeant/afas-automation/commit/5be8bc76d5bdd081c01529563fd502581c4b2624))
+
+### Continuous Integration
+
+- Build the image on a native arm64 runner
+  ([#72](https://github.com/CalebSargeant/afas-automation/pull/72),
+  [`4e454ca`](https://github.com/CalebSargeant/afas-automation/commit/4e454ca5c8aa9a363ba62a56a9831359b63c503e))
+
+
 ## v1.12.2 (2026-12-23)
 
 ### Bug Fixes
