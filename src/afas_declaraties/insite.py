@@ -217,10 +217,11 @@ def set_reference(
     the choice is made from the menu.
 
     The menu shows recent picks and the first few rows, not every value. Opening
-    it focuses its search box, so a value it does not show is typed there.
+    it focuses its search box, so a value it does not show is typed there. A menu
+    stays in the page once closed, so only an item on screen is the open one's.
     """
     host = f"#Window_{window}_{table}_{code}_typeahead-base"
-    item = page.locator(f"afas-menu-item[value='{value}']")
+    item = page.locator(f"afas-menu-item[value='{value}']:visible")
     for attempt in range(attempts):
         try:
             page.locator(host).first.click(timeout=10_000)

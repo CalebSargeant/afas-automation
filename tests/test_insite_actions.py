@@ -202,14 +202,20 @@ class FakeMenuLocator:
         return self
 
     def _value(self):
-        return self.selector.split("value='")[1].rstrip("']")
+        return self.selector.split("value='")[1].split("'")[0]
+
+    def _on_screen_only(self):
+        return self.selector.endswith(":visible")
 
     def count(self):
-        return int(self._value() in self.page.listed)
+        hidden = set() if self._on_screen_only() else self.page.hidden
+        return int(self._value() in self.page.listed | hidden)
 
     def click(self, timeout=None):
         if "afas-menu-item" not in self.selector:
             return
+        if not self._on_screen_only() and self._value() in self.page.hidden:
+            raise TimeoutError(f"{self.selector} is not visible")
         if self._value() not in self.page.listed:
             raise TimeoutError(self.selector)
         self.page.held = self._value()
@@ -221,8 +227,8 @@ class FakeMenuLocator:
 class FakeMenuPage:
     """Recent picks plus the first rows, until the search box is used."""
 
-    def __init__(self, listed, searchable=True):
-        self.listed, self.searchable = set(listed), searchable
+    def __init__(self, listed, searchable=True, hidden=()):
+        self.listed, self.searchable, self.hidden = set(listed), searchable, set(hidden)
         self.held, self.typed = None, []
         self.keyboard = self
 
@@ -254,6 +260,14 @@ def test_a_period_the_menu_shows_is_picked_without_searching():
     set_reference(page, 1, "PeId", "8")
     assert page.typed == []
     assert page.held == "8"
+
+
+def test_an_item_left_in_a_closed_menu_is_not_the_one_clicked():
+    """The leave form's type and reason share values, and the type's menu stays in
+    the page once closed, so its item came first and never became visible."""
+    page = FakeMenuPage(["V"], hidden=["V"])
+    set_reference(page, 0, "ViLr", "V")
+    assert page.held == "V"
 
 
 def test_a_period_search_cannot_find_refuses():
