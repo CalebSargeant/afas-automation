@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.15.3 (2027-01-01)
+
+### Bug Fixes
+
+- **leave**: Skip a stretch AFAS counts no hours for
+  ([#82](https://github.com/CalebSargeant/afas-automation/pull/82),
+  [`3941501`](https://github.com/CalebSargeant/afas-automation/commit/3941501ba996750618b5ea6a148bdbd88e47c51b))
+
+
 ## v1.15.2 (2027-01-01)
 
 ### Bug Fixes
