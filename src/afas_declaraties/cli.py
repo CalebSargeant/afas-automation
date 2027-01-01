@@ -85,6 +85,7 @@ def _classifier(cfg: Config) -> ClassifierConfig:
     return ClassifierConfig(
         booking_organisers=cfg.booking_organisers,
         booking_subject_prefixes=cfg.booking_prefixes,
+        leave_subject_prefixes=cfg.leave_prefixes,
         excluded_dates=cfg.excluded_dates,
     )
 

@@ -209,6 +209,7 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `REQUIRE_CALENDAR_EVENTS` | No | `true` | Treat a working window with no calendar entries at all as a question, not as a week spent at home |
 | `BOOKING_ORGANISERS` | No | the desk-booking tool | Comma-separated organiser names that mark a desk booking |
 | `BOOKING_SUBJECT_PREFIXES` | No | `Booking` | Comma-separated subject prefixes, matched case-insensitively |
+| `LEAVE_SUBJECT_PREFIXES` | No | `Leave/verlof` | Comma-separated subject prefixes of an all-day event that marks leave, busy or not, matched case-insensitively |
 | `BOOKING_WEEKDAYS` | For claiming ahead | - | The weekdays a desk is booked, e.g. `mon,thu`. Claiming a month ahead plans these as office days and the other working days as home. A name it does not know is refused |
 | `EXCLUDED_DATES` | No | - | Comma-separated ISO dates never claimed (leave, holidays the calendar does not carry) |
 | `OP_DOCKER_IMAGE` | No | - | **Local dev only.** Runs the `op` CLI in a container so it does not block on a locked 1Password desktop app. Leave unset in the cluster |

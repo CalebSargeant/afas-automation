@@ -57,6 +57,7 @@ class Config:
     booking_organisers: tuple[str, ...]
     booking_prefixes: tuple[str, ...]
     excluded_dates: frozenset[date] = field(default_factory=frozenset)
+    leave_prefixes: tuple[str, ...] = ("Leave/verlof",)
 
     #: Where the calendar is read from. ``owa`` drives Outlook Web with
     #: Playwright; ``mcp`` reads it over the Microsoft 365 MCP connector and
@@ -157,6 +158,11 @@ class Config:
                 if s.strip()
             ),
             excluded_dates=excluded,
+            leave_prefixes=tuple(
+                s.strip()
+                for s in os.environ.get("LEAVE_SUBJECT_PREFIXES", "Leave/verlof").split(",")
+                if s.strip()
+            ),
             commute_page=_require("COMMUTE_PAGE_PATH"),
             home_page=_require("HOME_PAGE_PATH"),
             claims_page=os.environ.get("CLAIMS_PAGE_PATH", ""),

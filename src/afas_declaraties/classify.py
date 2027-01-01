@@ -33,6 +33,8 @@ class ClassifierConfig:
     booking_organisers: tuple[str, ...] = ("deskbird",)
     #: Subject prefixes for a desk booking, matched case-insensitively.
     booking_subject_prefixes: tuple[str, ...] = ("booking",)
+    #: Subject prefixes of the user's own all-day leave marker, matched case-insensitively.
+    leave_subject_prefixes: tuple[str, ...] = ("leave/verlof",)
     #: Weekdays that count as working days. Monday is 0.
     working_weekdays: frozenset[int] = frozenset({0, 1, 2, 3, 4})
     #: Dates never claimed (public holidays, contractual non-working days).
@@ -87,7 +89,7 @@ def classify_day(
         result.reasons.append(Reason.LEAVE_IN_AFAS)
         return result
 
-    if any(e.is_out_of_office for e in events):
+    if any(e.is_out_of_office or e.is_leave(config.leave_subject_prefixes) for e in events):
         result.verdict = Verdict.ABSENT
         result.reasons.append(Reason.LEAVE_IN_CALENDAR)
         return result

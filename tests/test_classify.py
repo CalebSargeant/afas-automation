@@ -48,6 +48,17 @@ def test_out_of_office_beats_a_stale_booking():
     assert Reason.LEAVE_IN_CALENDAR in r.reasons
 
 
+def test_busy_all_day_leave_marker_is_leave():
+    """The user's own leave marker shows as busy, so it must not read as a home day."""
+    r = classify_day(
+        MON, [CalendarEvent(MON, "Leave/verlof", all_day=True, show_as="busy")], config=CFG
+    )
+    assert r.verdict is Verdict.ABSENT
+    assert Reason.LEAVE_IN_CALENDAR in r.reasons
+    timed = CalendarEvent(MON, "Leave/verlof", all_day=False, show_as="busy")
+    assert classify_day(MON, [timed], config=CFG).verdict is Verdict.HOME
+
+
 def test_afas_leave_beats_a_stale_booking():
     r = classify_day(MON, [booking()], config=CFG, on_leave_in_afas=True)
     assert r.verdict is Verdict.ABSENT
