@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v1.14.0 (2027-01-01)
+
+### Bug Fixes
+
+- **explore**: Read lookup item labels from their shadow root
+  ([#78](https://github.com/CalebSargeant/afas-automation/pull/78),
+  [`caa322f`](https://github.com/CalebSargeant/afas-automation/commit/caa322f630800aca1e5f6dd99545cbf9edbe1ca3))
+
+### Chores
+
+- **deps**: Bump python ([#74](https://github.com/CalebSargeant/afas-automation/pull/74),
+  [`57845a5`](https://github.com/CalebSargeant/afas-automation/commit/57845a53048b31064c7962cde6d9514d677020ae))
+
+- **deps**: Bump the python-version group with 2 updates
+  ([#75](https://github.com/CalebSargeant/afas-automation/pull/75),
+  [`2ed182c`](https://github.com/CalebSargeant/afas-automation/commit/2ed182c64ef6e8c68f411d2dad8d8467a81a1b4f))
+
+### Features
+
+- **explore**: Log lookup items and masked page text
+  ([#78](https://github.com/CalebSargeant/afas-automation/pull/78),
+  [`caa322f`](https://github.com/CalebSargeant/afas-automation/commit/caa322f630800aca1e5f6dd99545cbf9edbe1ca3))
+
+
 ## v1.13.0 (2027-01-01)
 
 ### Chores
