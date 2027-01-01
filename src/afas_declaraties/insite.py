@@ -184,6 +184,7 @@ def set_text_field(
     attempts: int = 3,
     same: Callable[[str, str], bool] = operator.eq,
     element: str = "input",
+    table: str = TABLE,
 ) -> None:
     """Set a date/number/text field and confirm the value stuck.
 
@@ -191,7 +192,7 @@ def set_text_field(
     typed a moment earlier. Writing without reading back is how a row ends up
     filed with yesterday's date and no error anywhere.
     """
-    selector = f"#Window_{window}_{TABLE}_{code} {element}"
+    selector = f"#Window_{window}_{table}_{code} {element}"
     for attempt in range(attempts):
         try:
             field = page.locator(selector).first
@@ -206,7 +207,9 @@ def set_text_field(
     raise InSiteError(f"{code} would not hold the value {value!r} after {attempts} attempts")
 
 
-def set_reference(page: Page, window: int, code: str, value: str, *, attempts: int = 3) -> None:
+def set_reference(
+    page: Page, window: int, code: str, value: str, *, attempts: int = 3, table: str = TABLE
+) -> None:
     """Set an ``afas-reference`` lookup by picking its menu item.
 
     The inner combobox cannot be clicked -- an overlay span legitimately
@@ -216,7 +219,7 @@ def set_reference(page: Page, window: int, code: str, value: str, *, attempts: i
     The menu shows recent picks and the first few rows, not every value. Opening
     it focuses its search box, so a value it does not show is typed there.
     """
-    host = f"#Window_{window}_{TABLE}_{code}_typeahead-base"
+    host = f"#Window_{window}_{table}_{code}_typeahead-base"
     item = page.locator(f"afas-menu-item[value='{value}']")
     for attempt in range(attempts):
         try:
@@ -343,8 +346,8 @@ class TripLine(ClaimLine):
     purpose: str = ""
 
 
-def _value(page: Page, code: str, element: str = "input") -> str:
-    selector = f"#Window_{TRIP_WINDOW}_{TABLE}_{code} {element}"
+def _value(page: Page, code: str, element: str = "input", table: str = TABLE) -> str:
+    selector = f"#Window_{TRIP_WINDOW}_{table}_{code} {element}"
     try:
         return page.locator(selector).first.input_value(timeout=10_000)
     except Exception as exc:  # noqa: BLE001
@@ -454,6 +457,105 @@ def fill_trip(page: Page, url: str, line: TripLine, *, dry_run: bool = True) -> 
     page.wait_for_timeout(6_000)
     logger.info("insite: trip sent to the manager")
     return route
+
+
+# ---------------------------------------------------------------------------
+# Leave request form. One request per form on Window_0, and Aanmaken sends it to
+# the manager with no draft, like the trip form. AFAS works out the hours from
+# the roster, so the card shows its number and filing refuses any other.
+# ---------------------------------------------------------------------------
+
+LEAVE_TABLE = "T001_HrAlm"
+LEAVE_BEGIN, LEAVE_END, LEAVE_HOURS, LEAVE_BALANCE = "DateBegin", "DateEnd", "Dura", "ShowSaldo"
+LEAVE_PARTIAL, LEAVE_TYPE, LEAVE_REASON = "LeDt", "ViAt", "ViLr"
+#: Type verlof and Reden verlof of a holiday, and the word both lookups must show.
+VACATION, VACATION_LABEL = "V", "Vakantie"
+HOURS_POLLS = 8
+
+#: Text and input values under a control, through every open shadow root.
+_DEEP_TEXT_JS = """el => {
+  const out = [];
+  const walk = n => {
+    if (n.shadowRoot) walk(n.shadowRoot);
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) out.push(c.textContent);
+      else if (c.nodeType === 1) { if (c.tagName === 'INPUT') out.push(c.value); walk(c); }
+    }
+  };
+  walk(el);
+  return out.join(' ');
+}"""
+
+
+def _leave_hours(page: Page) -> str:
+    """AFAS's hours for the dates, once its round trip has settled on a number."""
+    last = None
+    for _ in range(HOURS_POLLS):
+        page.wait_for_timeout(1_500)
+        now = _value(page, LEAVE_HOURS, table=LEAVE_TABLE)
+        if now and now == last:
+            return now
+        last = now
+    raise InSiteError(f"the leave hours never settled, last read {last!r}")
+
+
+def fill_leave(page: Page, url: str, first: date, last: date) -> tuple[str, str]:
+    """Enter a whole-day holiday from ``first`` to ``last`` and check it. Never clicks.
+
+    Returns AFAS's hours for it and the balance the form shows. :func:`send_leave`
+    files it, on the page this leaves behind.
+    """
+    page.goto(url, wait_until="domcontentloaded", timeout=90_000)
+    page.wait_for_timeout(5_000)
+    partial = f"input#Window_{TRIP_WINDOW}_{LEAVE_TABLE}_{LEAVE_PARTIAL}"
+    try:
+        part_day = page.locator(partial).first.is_checked(timeout=10_000)
+    except Exception as exc:  # noqa: BLE001
+        raise PortalChanged(f"the part-day switch is not readable at {partial}") from exc
+    if part_day:
+        raise InSiteError("the leave form opened as a part-day request")
+
+    begin, end = first.strftime("%d-%m-%Y"), last.strftime("%d-%m-%Y")
+    set_text_field(page, TRIP_WINDOW, LEAVE_BEGIN, begin, table=LEAVE_TABLE)
+    set_text_field(page, TRIP_WINDOW, LEAVE_END, end, table=LEAVE_TABLE)
+    set_reference(page, TRIP_WINDOW, LEAVE_TYPE, VACATION, table=LEAVE_TABLE)
+    set_reference(page, TRIP_WINDOW, LEAVE_REASON, VACATION, table=LEAVE_TABLE)
+    hours = _leave_hours(page)
+
+    held = (
+        _value(page, LEAVE_BEGIN, table=LEAVE_TABLE),
+        _value(page, LEAVE_END, table=LEAVE_TABLE),
+    )
+    if held != (begin, end):
+        raise InSiteError(f"leave dates mismatch: form has {held}, expected {(begin, end)}")
+    for code in (LEAVE_TYPE, LEAVE_REASON):
+        host = page.locator(f"#Window_{TRIP_WINDOW}_{LEAVE_TABLE}_{code}_typeahead-base").first
+        shown = " ".join(host.evaluate(_DEEP_TEXT_JS).split())
+        if VACATION_LABEL not in shown:
+            raise PortalChanged(f"{code}={VACATION} shows {shown[:40]!r}, not {VACATION_LABEL!r}")
+    if not any(ch in "123456789" for ch in hours):
+        raise InSiteError(f"AFAS counts {hours!r} hours for {begin} to {end}")
+    try:
+        balance = _value(page, LEAVE_BALANCE, table=LEAVE_TABLE)
+    except PortalChanged:
+        logger.warning("insite: the leave balance is not readable")
+        balance = ""
+    _send_button(page)
+    logger.info("insite: leave ready %s to %s hours=%s", begin, end, hours)
+    return hours, balance
+
+
+def send_leave(page: Page) -> bool:
+    """Click Aanmaken on the form :func:`fill_leave` filled. True if the form closed.
+
+    This sends the request to the manager. A form still open afterwards most
+    likely shows why AFAS refused it.
+    """
+    _send_button(page).click()
+    page.wait_for_timeout(6_000)
+    closed = page.locator("#" + SEND_TRIP_ID).count() == 0
+    logger.info("insite: leave request sent, form %s", "closed" if closed else "still open")
+    return closed
 
 
 # ---------------------------------------------------------------------------

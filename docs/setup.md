@@ -35,6 +35,11 @@ OCI Vault via External Secrets Operator; the rest come from a ConfigMap.
 | `LEAVE_SUBJECT_PREFIXES` | no | `Leave/verlof` | Subject prefixes of an all-day leave event, busy or not, case-insensitive. |
 | `BOOKING_WEEKDAYS` | for claiming ahead | - | The weekdays a desk is booked, e.g. `mon,thu`. Required by the `ahead` job. |
 | `EXCLUDED_DATES` | no | - | Comma-separated ISO dates never claimed. |
+| `LEAVE_PAGE_PATH` | for booking leave | - | InSite path of the vacation request form. Empty keeps leave booking off. |
+| `LEAVE_LIST_PATH` | for booking leave | - | InSite path of the leave overview, read before anything is asked or filed. |
+| `PARENTAL_LEAVE_PATH` | no | - | InSite path of the parental leave portal the weekly series card links to. |
+| `PARENTAL_LEAVE_WEEKDAYS` | no | - | The weekly day off that is parental leave, e.g. `wed`. |
+| `LEAVE_HORIZON_WEEKS` | no | `26` | How many weeks ahead the calendar is read for leave. |
 | `OP_DOCKER_IMAGE` | no | - | Local dev only. See below. |
 | `DOCUMENTS_PAGE_PATH` | for jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf. Find it with `jaaropgaaf --list`. |
 | `TAX_INTAKE_URL` | for jaaropgaaf | - | The tax pack's intake endpoint. |
@@ -307,6 +312,7 @@ helm template afas-declaraties charts/afas-declaraties \
 | `digest` | CronJob | Fridays 16:00 | |
 | `build` | CronJob | daily 06:00 | browser only when a month has work, respects `DRY_RUN` |
 | `submit` | CronJob | daily 07:00 | browser, respects `DRY_RUN`; no-op unless a period is approved |
+| `leave` | CronJob | working days 04:30 | browser; off by default, needs `config.leavePagePath` and `config.leaveListPath`; files only requests approved in Slack |
 | `ahead` | CronJob | every 10 min, 07:00 to 21:50 | browser only when a month was asked to be claimed ahead; off by default, needs `config.bookingWeekdays` |
 | `slackd` | Deployment | always on | exactly 1 replica |
 

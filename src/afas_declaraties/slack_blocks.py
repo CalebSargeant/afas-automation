@@ -25,6 +25,8 @@ TRIP_CALLBACK = "trip_add"
 AHEAD = "claim_ahead"
 ADD_RECEIPT = "add_receipt"
 RECEIPT_CALLBACK = "receipt_add"
+LEAVE_APPROVE = "leave_approve"
+LEAVE_REJECT = "leave_reject"
 
 _CHOICES = [
     ("office", "Office (commute)"),
@@ -431,6 +433,113 @@ def read_receipt_modal(values: dict) -> dict:
         "note": picked.get("note", {}).get("value") or "",
         "file": files[0] if files else None,
     }
+
+
+def _span(first: date, last: date) -> str:
+    if first == last:
+        return first.strftime("%a %d-%m-%Y")
+    return f"{first:%a %d-%m-%Y} to {last:%a %d-%m-%Y}"
+
+
+def leave_card(
+    *, row_id: int, first: date, last: date, days: int, hours: str, balance: str
+) -> list[dict]:
+    """The ask for one vacation request. Approving it files it in AFAS with the next run."""
+    span = _span(first, last)
+    fields = [
+        {"type": "mrkdwn", "text": f"*Working days*\n{days}"},
+        {"type": "mrkdwn", "text": f"*Hours (AFAS)*\n{_escape(hours)}"},
+        {"type": "mrkdwn", "text": "*Type*\nVakantie"},
+    ]
+    if balance:
+        fields.append({"type": "mrkdwn", "text": f"*Balance now*\n{_escape(balance)}"})
+    return [
+        {"type": "header", "text": {"type": "plain_text", "text": f"Leave request: {span}"}},
+        {"type": "section", "fields": fields},
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": "From the calendar's leave events. Approving files it in AFAS "
+                    "with the next leave run, for your manager to approve there.",
+                }
+            ],
+        },
+        {
+            "type": "actions",
+            "block_id": "leave_decision",
+            "elements": [
+                {
+                    "type": "button",
+                    "action_id": LEAVE_APPROVE,
+                    "style": "primary",
+                    "text": {"type": "plain_text", "text": "Approve and file"},
+                    "value": str(row_id),
+                    "confirm": {
+                        "title": {"type": "plain_text", "text": "File this leave?"},
+                        "text": {
+                            "type": "mrkdwn",
+                            "text": f"Vacation {span}, {_escape(hours)} hours, "
+                            "goes to your manager in AFAS.",
+                        },
+                        "confirm": {"type": "plain_text", "text": "File"},
+                        "deny": {"type": "plain_text", "text": "Cancel"},
+                    },
+                },
+                {
+                    "type": "button",
+                    "action_id": LEAVE_REJECT,
+                    "style": "danger",
+                    "text": {"type": "plain_text", "text": "Reject"},
+                    "value": str(row_id),
+                },
+            ],
+        },
+    ]
+
+
+def series_card(
+    *, first: date, last: date, weekday: int, open_ended: bool, parental: bool, link: str = ""
+) -> list[dict]:
+    """A day off every week, put once as one series. Filed by hand, so no buttons."""
+    day = calendar.day_name[weekday]
+    until = f"through at least {last:%d-%m-%Y}" if open_ended else f"to {last:%d-%m-%Y}"
+    if parental:
+        where = f"<{link}|parental leave portal>" if link else "parental leave portal"
+        how = (
+            f"This is parental leave (ouderschapsverlof). Request it in the AFAS {where} "
+            f"as one roster change: begin {first:%d-%m-%Y}, end "
+            + (
+                f"your last {day} off (at least {last:%d-%m-%Y})"
+                if open_ended
+                else f"{last:%d-%m-%Y}"
+            )
+            + f", {day}. HR processes it once it is approved. HR needs to set nothing up "
+            "first: the leave type and its balance are already in AFAS."
+        )
+    else:
+        how = "File it in AFAS as one series, not as single days."
+    return [
+        {"type": "header", "text": {"type": "plain_text", "text": f"Weekly leave: {day}s"}},
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"Every {day} from {first:%d-%m-%Y} {until}.\n{how}",
+            },
+        },
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": "From the calendar's leave events. These days are never put "
+                    "as vacation requests.",
+                }
+            ],
+        },
+    ]
 
 
 def decided_card(blocks: list[dict], outcome: str) -> list[dict]:

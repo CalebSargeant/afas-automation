@@ -124,6 +124,29 @@ claimed as home, or leave on either is posted as a question. A day not yet filed
 leaves the claim until it is corrected. A submitted day is never touched: AFAS has
 no undo, so that one is fixed by hand with the manager.
 
+### 5c. Booking leave from the calendar (optional)
+
+The calendar is the source of truth for leave: an all-day event whose subject
+starts with a `LEAVE_SUBJECT_PREFIXES` prefix is a day off. With
+`LEAVE_PAGE_PATH` set, the `leave` job reads the calendar from two weeks back to
+`LEAVE_HORIZON_WEEKS` ahead and AFAS's leave overview (`LEAVE_LIST_PATH`), and
+compares them.
+
+- Each new stretch of consecutive working days off becomes one vacation request.
+  The job fills the AFAS form without sending it, reads the hours and the balance
+  AFAS counts, and posts a card with **Approve and file** and **Reject**.
+- The next run files an approved request, and only while AFAS still counts the
+  hours the card showed. Otherwise the card says why and a new one follows.
+- The same weekday off for three weeks or more is one weekly series, posted once
+  as a card without buttons, because AFAS files a weekly day as one series. A
+  weekday named in `PARENTAL_LEAVE_WEEKDAYS` is parental leave, and its card
+  links to the parental leave portal (`PARENTAL_LEAVE_PATH`).
+- Leave AFAS already holds is never asked for, and a request the calendar no
+  longer shows is withdrawn, not filed.
+
+A calendar it could not read asks for nothing and files nothing. `DRY_RUN` fills
+the forms, logs what AFAS counts and writes nothing.
+
 ### 6. The jaaropgaaf (optional)
 
 Daily from January to March, the `jaaropgaaf` job signs in, opens the InSite page
@@ -212,6 +235,11 @@ from OCI Vault via External Secrets Operator, and the rest from a ConfigMap.
 | `LEAVE_SUBJECT_PREFIXES` | No | `Leave/verlof` | Comma-separated subject prefixes of an all-day event that marks leave, busy or not, matched case-insensitively |
 | `BOOKING_WEEKDAYS` | For claiming ahead | - | The weekdays a desk is booked, e.g. `mon,thu`. Claiming a month ahead plans these as office days and the other working days as home. A name it does not know is refused |
 | `EXCLUDED_DATES` | No | - | Comma-separated ISO dates never claimed (leave, holidays the calendar does not carry) |
+| `LEAVE_PAGE_PATH` | For booking leave | - | InSite path of the vacation request form, from the vault like the other page slugs, e.g. `<PLACEHOLDER>`. Empty keeps leave booking off |
+| `LEAVE_LIST_PATH` | For booking leave | - | InSite path of the leave overview, read so nothing AFAS holds is asked for twice |
+| `PARENTAL_LEAVE_PATH` | No | - | InSite path of the parental leave portal the weekly series card links to |
+| `PARENTAL_LEAVE_WEEKDAYS` | No | - | The weekly day off that is parental leave, e.g. `wed`. A name it does not know is refused |
+| `LEAVE_HORIZON_WEEKS` | No | `26` | How many weeks ahead the calendar is read for leave |
 | `OP_DOCKER_IMAGE` | No | - | **Local dev only.** Runs the `op` CLI in a container so it does not block on a locked 1Password desktop app. Leave unset in the cluster |
 | `DOCUMENTS_PAGE_PATH` | For jaaropgaaf | - | InSite path of the page that lists the jaaropgaaf, from the vault like the other page slugs, e.g. `<PLACEHOLDER>` |
 | `TAX_INTAKE_URL` | For jaaropgaaf | - | The tax pack's intake endpoint, e.g. `<PLACEHOLDER>` |
@@ -246,6 +274,7 @@ Workloads, all in `Europe/Amsterdam`:
 | `submit` | CronJob | daily 07:00 |
 | `jaaropgaaf` | CronJob | daily 09:00 in January to March. Off by default |
 | `ahead` | CronJob | every 10 minutes, 07:00 to 21:50; builds a month only when asked to claim it ahead. Off by default |
+| `leave` | CronJob | working days 04:30; asks for new leave and files approved requests. Off by default |
 | `slackd` | Deployment | always on |
 
 Every browser job runs with `concurrencyPolicy: Forbid`, `backoffLimit: 0`, an

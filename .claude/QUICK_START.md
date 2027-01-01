@@ -53,6 +53,7 @@ python -m afas_declaraties.cli build --period 2026-08     # respects DRY_RUN
 python -m afas_declaraties.cli slackd
 python -m afas_declaraties.cli override 2026-08-31 office --actor caleb
 python -m afas_declaraties.cli ahead --period 2026-12   # claim the rest of a month now
+python -m afas_declaraties.cli leave   # calendar leave to Slack cards; files approved ones
 # verdicts: office | home | absent.  `submit` is LIVE when DRY_RUN=false.
 
 # Business trips by the km (claimed only with TRIPS_ENABLED=true and TRIP_PAGE_PATH set)

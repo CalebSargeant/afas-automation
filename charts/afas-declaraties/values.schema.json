@@ -242,6 +242,27 @@
           "type": "string",
           "description": "Text of the claim-list link to the parking receipt form. Empty keeps receipts off."
         },
+        "leavePagePath": {
+          "type": "string",
+          "description": "Path of the vacation request form. Empty keeps leave booking off."
+        },
+        "leaveListPath": {
+          "type": "string",
+          "description": "Path of the leave overview read before anything is asked or filed."
+        },
+        "parentalLeavePath": {
+          "type": "string",
+          "description": "Path of the parental leave portal the weekly series card links to."
+        },
+        "parentalLeaveWeekdays": {
+          "type": "string",
+          "description": "The weekly day off that is parental leave, e.g. wed.",
+          "pattern": "^$|^(mon|tue|wed|thu|fri)(,(mon|tue|wed|thu|fri))*$"
+        },
+        "leaveHorizonWeeks": {
+          "type": ["string", "integer"],
+          "description": "How many weeks ahead the calendar is read for leave. Empty means 26."
+        },
         "extra": {
           "type": "object",
           "description": "Verbatim extra ConfigMap keys.",

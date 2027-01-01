@@ -19,7 +19,7 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
@@ -180,6 +180,34 @@ CREATE TABLE IF NOT EXISTS ahead_request (
     updated_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (period_year, period_no),
     CONSTRAINT ahead_state_valid CHECK (state IN ('pending', 'started', 'done', 'failed'))
+);
+
+-- Leave read from the calendar. A range is one vacation request, filed only once
+-- it is approved in Slack, and `in_flight` is written before the click that files
+-- it. A weekly series is put to Slack once as `posted` and filed by hand. A row is
+-- never rewritten to other days: a changed calendar makes it `stale` and a new
+-- row takes its place.
+CREATE TABLE IF NOT EXISTS leave_request (
+    id          bigserial   PRIMARY KEY,
+    kind        text        NOT NULL,
+    first_day   date        NOT NULL,
+    last_day    date        NOT NULL,
+    weekday     smallint,
+    open_ended  boolean     NOT NULL DEFAULT false,
+    hours       text        NOT NULL DEFAULT '',
+    balance     text        NOT NULL DEFAULT '',
+    state       text        NOT NULL,
+    slack_ts    text,
+    decided_by  text,
+    decided_at  timestamptz,
+    last_error  text,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT leave_kind_valid CHECK (kind IN ('range', 'weekly')),
+    CONSTRAINT leave_days_ordered CHECK (first_day <= last_day),
+    CONSTRAINT leave_state_valid CHECK (state IN (
+        'awaiting_approval', 'approved', 'in_flight', 'requested', 'booked',
+        'rejected', 'stale', 'needs_reconciliation', 'posted'))
 );
 """
 
@@ -952,6 +980,93 @@ def set_ahead_state(
             """UPDATE ahead_request SET state=%s, note=%s, updated_at=now()
                WHERE period_year=%s AND period_no=%s AND state=%s""",
             (state, note, year, period, taken),
+        )
+    conn.commit()
+
+
+def add_leave(
+    conn: psycopg.Connection,
+    kind: str,
+    first: date,
+    last: date,
+    state: str,
+    *,
+    weekday: int | None = None,
+    open_ended: bool = False,
+    hours: str = "",
+    balance: str = "",
+) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO leave_request
+                   (kind, first_day, last_day, weekday, open_ended, hours, balance, state)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (kind, first, last, weekday, open_ended, hours, balance, state),
+        )
+        row_id = cur.fetchone()["id"]
+    conn.commit()
+    return row_id
+
+
+def leave_rows(conn: psycopg.Connection, since: date) -> list[dict]:
+    """Every row still in play: not stale and not over before ``since``."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT * FROM leave_request WHERE state <> 'stale' AND last_day >= %s
+               ORDER BY first_day, id""",
+            (since,),
+        )
+        return cur.fetchall()
+
+
+def set_leave_state(
+    conn: psycopg.Connection,
+    row_id: int,
+    state: str,
+    *,
+    was: Iterable[str],
+    error: str | None = None,
+) -> bool:
+    """Move a row on only from a state it is expected in, so a click and a run cannot cross."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE leave_request SET state=%s, last_error=%s, updated_at=now()
+               WHERE id=%s AND state = ANY(%s) RETURNING id""",
+            (state, error, row_id, list(was)),
+        )
+        moved = cur.fetchone() is not None
+    conn.commit()
+    return moved
+
+
+def set_leave_slack_ts(conn: psycopg.Connection, row_id: int, ts: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE leave_request SET slack_ts=%s, updated_at=now() WHERE id=%s", (ts, row_id)
+        )
+    conn.commit()
+
+
+def decide_leave(conn: psycopg.Connection, row_id: int, actor: str, approve: bool) -> bool:
+    """Approve or reject a request still waiting for a decision. False if it is not."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE leave_request SET state=%s, decided_by=%s, decided_at=now(), updated_at=now()
+               WHERE id=%s AND kind='range' AND state='awaiting_approval' RETURNING id""",
+            ("approved" if approve else "rejected", actor, row_id),
+        )
+        decided = cur.fetchone() is not None
+    conn.commit()
+    return decided
+
+
+def move_leave_series(conn: psycopg.Connection, row_id: int, last: date, open_ended: bool) -> None:
+    """A weekly series ends somewhere else now. Its first day and weekday stay."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE leave_request SET last_day=%s, open_ended=%s, updated_at=now()
+               WHERE id=%s AND kind='weekly'""",
+            (last, open_ended, row_id),
         )
     conn.commit()
 

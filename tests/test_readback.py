@@ -12,6 +12,7 @@ from afas_declaraties.models import ClaimType
 from afas_declaraties.readback import (
     FiledLine,
     complete,
+    parse_leave,
     parse_lines,
     position,
     read_lines,
@@ -480,3 +481,41 @@ def test_a_parking_line_is_dated_by_datum_like_a_trip():
         )
     )
     assert parse_lines(text) == [FiledLine(date(2026, 12, 17), "Leidinggevende", ClaimType.PARKING)]
+
+
+LEAVE_HEADER = "\t".join(["Jaar", "Begin", "Eind", "Uren", "Dagen", "Soort", "Reden"])
+
+
+def leave_row(first, last, sep="\t"):
+    return sep.join(
+        ["2031", f"{first} 8:00", f"{last} 17:00", "16:00", "2,00", "Vakantie/Verlof", "Vakantie"]
+    )
+
+
+@pytest.mark.parametrize("sep", ["\t", "\n\t\n"])
+def test_leave_spans_are_read_whichever_way_the_cells_are_split(sep):
+    text = (
+        "Mijn verlof intrekken\n"
+        + LEAVE_HEADER.replace("\t", sep)
+        + "\n"
+        + "\n".join(
+            [leave_row("10-03-2031", "11-03-2031", sep), leave_row("13-03-2031", "13-03-2031", sep)]
+        )
+    )
+
+    assert parse_leave(text) == {
+        (date(2031, 3, 10), date(2031, 3, 11)),
+        (date(2031, 3, 13), date(2031, 3, 13)),
+    }
+
+
+def test_a_leave_list_without_its_columns_is_a_failed_read():
+    with pytest.raises(PortalChanged):
+        parse_leave("Pagina niet gevonden")
+
+
+def test_a_leave_date_that_pairs_with_nothing_raises():
+    text = LEAVE_HEADER + "\n" + leave_row("10-03-2031", "11-03-2031") + "\n2031\t13-03-2031"
+
+    with pytest.raises(PortalChanged):
+        parse_leave(text)
