@@ -754,3 +754,17 @@ transparent and covers the drop zone, so a click on the *kies bestanden* text
 never lands: the input intercepts it and Playwright retries until it times out.
 Never click the component's other buttons: *Neem een foto* opens the webcam. The
 test's fake component ignores files set on its input for this reason.
+
+## Loading the calendar for every week makes a long read quadratic
+
+**Symptom.** A run that reads months ahead, such as `leave`, logs each week a little
+slower than the last, then `owa: could not reach the week of <date> within 10 steps`
+for every later week, and dies at its `activeDeadlineSeconds`.
+
+**Cause.** `read_week` loaded the calendar on every call, and the calendar always
+opens on the current week, so the k-th week cost k clicks and weeks past `max_steps`
+could never be reached.
+
+**Fix.** `read_week` skips the load when the page is on Outlook and shows a readable
+week, and walks on from that week. Any other page, the portal or a sign-in pane
+included, still gets the load, the sign-in check and the first-load reload.

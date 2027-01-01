@@ -288,7 +288,8 @@ report. The scheduled commands all go through the same wrapper in `cli.main()`:
 
 - a crash, with the exception type and message;
 - `SIGTERM`, which is how a deadline or a node drain arrives, with no exception to
-  catch;
+  catch. `leave` only logs it: its next run checks any click left unfinished
+  against AFAS and alerts only when AFAS does not list it;
 - a run skipped because another job held the browser lock;
 - a calendar it could not read, a week with no rows, and a due month with nothing
   in the ledger;

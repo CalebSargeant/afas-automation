@@ -23,6 +23,7 @@ import logging
 import re
 from collections.abc import Callable
 from datetime import date, timedelta
+from urllib.parse import urlparse
 
 from .entra import on_microsoft_login
 from .models import CalendarEvent
@@ -150,6 +151,12 @@ def rendered_week(page, *, retries: int = 1, pause_ms: int = 3_000) -> tuple[dat
         if attempt < retries:
             page.wait_for_timeout(pause_ms)
     return None
+
+
+def _on_calendar(page) -> bool:
+    """A week is on screen already, so the next one is a click away, not a reload."""
+    host = urlparse(getattr(page, "url", "") or "").hostname or ""
+    return host.startswith("outlook.") and _rendered_week_once(page) is not None
 
 
 def _rendered_week_once(page) -> tuple[date, date] | None:
@@ -284,23 +291,33 @@ def read_week(
     after the load has finished, so a sign-in it wants shows only once the page
     has settled. ``answer_sign_in`` completes it. Without one the week reads as
     degraded, and the log names the sign-in page.
+
+    A page that already shows a week is walked on from there. Loading the
+    calendar again lands on the current week, so a run reading weeks in order
+    would click from today to each of them, and weeks past ``max_steps`` could
+    never be reached.
     """
-    page.goto(WORKWEEK_URL, wait_until="domcontentloaded", timeout=90_000)
-    labels = _settle(page, settle_ms=settle_ms)
-    if answer_sign_in is not None and on_microsoft_login(page):
-        logger.info("owa: Outlook asked for a sign-in (%s); signing in", _describe(page, labels))
-        answer_sign_in(page)
+    if not _on_calendar(page):
         page.goto(WORKWEEK_URL, wait_until="domcontentloaded", timeout=90_000)
         labels = _settle(page, settle_ms=settle_ms)
-    if not any(looks_like_event(x) for x in labels):
-        # On a freshly created profile the calendar chrome renders but the event
-        # grid stays empty however long it is given. One reload populates it.
-        # Without this a cold run -- which is every run in the cluster, because
-        # the pod's profile is ephemeral -- sees an empty calendar and would
-        # classify the whole window as working-from-home.
-        logger.info("owa: no events after first load (%s); reloading once", _describe(page, labels))
-        page.reload(wait_until="domcontentloaded", timeout=90_000)
-        _settle(page, settle_ms=settle_ms)
+        if answer_sign_in is not None and on_microsoft_login(page):
+            logger.info(
+                "owa: Outlook asked for a sign-in (%s); signing in", _describe(page, labels)
+            )
+            answer_sign_in(page)
+            page.goto(WORKWEEK_URL, wait_until="domcontentloaded", timeout=90_000)
+            labels = _settle(page, settle_ms=settle_ms)
+        if not any(looks_like_event(x) for x in labels):
+            # On a freshly created profile the calendar chrome renders but the event
+            # grid stays empty however long it is given. One reload populates it.
+            # Without this a cold run -- which is every run in the cluster, because
+            # the pod's profile is ephemeral -- sees an empty calendar and would
+            # classify the whole window as working-from-home.
+            logger.info(
+                "owa: no events after first load (%s); reloading once", _describe(page, labels)
+            )
+            page.reload(wait_until="domcontentloaded", timeout=90_000)
+            _settle(page, settle_ms=settle_ms)
 
     target_end = monday + timedelta(days=4)
     reloaded = False
