@@ -93,6 +93,10 @@ class InSiteError(RuntimeError):
     """The portal did not behave as the driver expects."""
 
 
+class NoLeaveHours(InSiteError):
+    """AFAS counts no hours for the days, such as a public holiday, so there is nothing to ask."""
+
+
 class PortalChanged(InSiteError):
     """A control or field could not be found at all.
 
@@ -535,7 +539,7 @@ def fill_leave(page: Page, url: str, first: date, last: date) -> tuple[str, str]
         if VACATION_LABEL not in shown:
             raise PortalChanged(f"{code}={VACATION} shows {shown[:40]!r}, not {VACATION_LABEL!r}")
     if not any(ch in "123456789" for ch in hours):
-        raise InSiteError(f"AFAS counts {hours!r} hours for {begin} to {end}")
+        raise NoLeaveHours(f"AFAS counts {hours!r} hours for {begin} to {end}")
     try:
         balance = _value(page, LEAVE_BALANCE, table=LEAVE_TABLE)
     except PortalChanged:

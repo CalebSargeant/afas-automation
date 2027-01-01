@@ -338,6 +338,8 @@ class Portal:
             assert url == "https://portal.example.invalid/leave/new"
             self.filled.append((first, last))
             self.last = (first, last)
+            if not self.hours_per_day:
+                raise cli.NoLeaveHours("AFAS counts '0:00' hours")
             return f"{self.hours_per_day * len(days(first, last))},00", "120,00"
 
         def send(page):
@@ -435,6 +437,23 @@ def test_a_request_afas_now_counts_differently_is_put_again(conn, cfg, monkeypat
     run(cfg)
     assert [r["state"] for r in requests(conn)] == ["stale", "awaiting_approval"]
     assert len(portal.cards) == 2
+
+
+@pg
+def test_days_afas_counts_no_hours_for_are_neither_asked_for_nor_alerted(conn, cfg, monkeypatch):
+    portal = Portal(monkeypatch, TRIP)
+    run(cfg)
+    approve(conn)
+
+    portal.hours_per_day = 0
+    assert run(cfg) == 0
+    assert run(cfg) == 0
+    cfg.dry_run = True
+    assert run(cfg) == 0
+
+    assert (portal.filed, portal.alerts, len(portal.cards)) == ([], [], 1)
+    assert [r["state"] for r in requests(conn)] == ["stale"]
+    assert "no hours" in portal.updates[0]
 
 
 @pg
