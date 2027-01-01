@@ -456,6 +456,9 @@ jobs:
   # the sign-in is allowed from. Turn it on with a schedule a few minutes out,
   # read the log, turn it off. It signs in: give it the same nodeSelector.
   # Paths and links to follow go in args: [explore, <PATH>, --follow, <REGEX>].
+  # --options <REGEX> logs what the matching lookups offer and picks none;
+  # --text logs the page text with digits masked (words stay, so not on pages
+  # that list people).
   explore:
     enabled: false
     schedule: "0 12 1 1 *"

@@ -37,6 +37,7 @@ python scripts/explore_insite.py / --shot artifacts/home.png --out artifacts/hom
 python scripts/explore_insite.py <PATH> --headed --net --wait 10
 # The same from the cluster (jobs.explore), logged without values:
 python -m afas_declaraties.cli explore [<PATH>...] --follow '<link text regex>'
+python -m afas_declaraties.cli explore <PATH> --options '<lookup label regex>' --text
 
 # The Microsoft 365 MCP connector (the browser-free calendar path).
 # One interactive sign-in; the refresh token then renews silently.
