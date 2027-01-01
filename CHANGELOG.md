@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.15.1 (2027-01-01)
+
+### Bug Fixes
+
+- **calendar**: Walk on from the week on screen instead of reloading per week
+  ([#80](https://github.com/CalebSargeant/afas-automation/pull/80),
+  [`7fc7c98`](https://github.com/CalebSargeant/afas-automation/commit/7fc7c9848761273fdada80e983e3c688010d0a7c))
+
+
 ## v1.15.0 (2027-01-01)
 
 ### Features
