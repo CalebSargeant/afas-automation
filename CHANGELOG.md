@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v1.15.2 (2027-01-01)
+
+### Bug Fixes
+
+- **insite**: Pick a lookup's value from the open menu only
+  ([#81](https://github.com/CalebSargeant/afas-automation/pull/81),
+  [`9df4976`](https://github.com/CalebSargeant/afas-automation/commit/9df4976287ddc04ff86df8bdb253bbff54c913cc))
+
+
 ## v1.15.1 (2027-01-01)
 
 ### Bug Fixes
