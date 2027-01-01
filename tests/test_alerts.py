@@ -115,3 +115,12 @@ def test_a_killed_job_alerts_before_it_dies(slack, monkeypatch):
     cli._terminated(cfg(), "submit")
     assert "`submit`" in slack.posted[0]["text"]
     assert exits == [143]
+
+
+def test_a_stopped_leave_run_is_settled_by_the_next_one(slack, monkeypatch):
+    """The next run checks a click this one left against AFAS, and alerts only then."""
+    exits = []
+    monkeypatch.setattr(cli.os, "_exit", exits.append)
+    cli._terminated(cfg(), "leave")
+    assert slack.posted == []
+    assert exits == [143]

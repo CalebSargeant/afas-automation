@@ -113,6 +113,21 @@ def test_events_without_a_header_get_one_reload():
     assert MONDAY in {e.day for e in events}
 
 
+def test_a_week_on_screen_is_walked_on_from_not_reloaded():
+    """Loading the calendar lands on this week, so each later week cost one click
+    more, and a run reading half a year ahead hit its deadline before the end."""
+
+    class OnOutlook(CalendarPage):
+        url = "https://outlook.cloud.microsoft/calendar/view/workweek"
+
+        def goto(self, *_args, **_kwargs):
+            raise AssertionError("loaded the calendar again")
+
+    events, degraded = read_week(OnOutlook([HEADER, EVENT]), MONDAY)
+    assert not degraded
+    assert MONDAY in {e.day for e in events}
+
+
 def test_a_header_still_missing_after_the_reload_is_degraded():
     page = CalendarPage([EVENT], after_reload=[EVENT])
     assert read_week(page, MONDAY) == ([], True)

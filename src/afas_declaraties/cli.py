@@ -2025,6 +2025,11 @@ def _menu_items(page, ref_id: str) -> list:
 
 def _terminated(cfg: Config, command: str) -> None:
     """A deadline or a drain kills the pod with no exception to catch."""
+    if command == "leave":
+        # The next run checks a click this one left against AFAS, and alerts only then.
+        logger.warning("`leave` was stopped (deadline or node gone); the next run settles it")
+        os._exit(143)
+        return
     check = "the tax pack" if command == "jaaropgaaf" else "that AFAS is right"
     alert(cfg, f"`{command}` was stopped (deadline or node gone). Check {check}.")
     os._exit(143)
