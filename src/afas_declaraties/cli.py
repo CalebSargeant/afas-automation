@@ -25,6 +25,7 @@ from .config import Config, ConfigError
 from .entra import sign_in
 from .insite import (
     ClaimLine,
+    NoLeaveHours,
     PortalChanged,
     ReceiptLine,
     TripLine,
@@ -1235,6 +1236,10 @@ def _file_leave(cfg: Config, conn, page, row: dict) -> bool:
         hours, _balance = fill_leave(
             page, _leave_url(cfg, cfg.leave_page), row["first_day"], row["last_day"]
         )
+    except NoLeaveHours:
+        store.set_leave_state(conn, row["id"], "stale", was=["approved"])
+        _leave_slack(cfg, row, outcome=":warning: Not filed: AFAS now counts no hours for this.")
+        return True
     except Exception as exc:  # noqa: BLE001 - nothing was clicked
         logger.exception("leave: %s", span)
         store.set_leave_state(conn, row["id"], "approved", was=["approved"], error=_failure(exc))
@@ -1283,6 +1288,9 @@ def _ask_leave(cfg: Config, conn, page, first: date, last: date) -> bool:
     """Put one new stretch of leave to Slack, with the hours AFAS counts for it."""
     try:
         hours, balance = fill_leave(page, _leave_url(cfg, cfg.leave_page), first, last)
+    except NoLeaveHours:
+        logger.info("leave: %s..%s has no hours in AFAS, so there is nothing to ask", first, last)
+        return True
     except Exception as exc:  # noqa: BLE001 - nothing was clicked
         logger.exception("leave: %s..%s", first, last)
         _alert_once(
@@ -1344,6 +1352,9 @@ def _rehearse_leave(cfg: Config, page, p: leave.Plan, approved: list[dict]) -> i
     for first, last in todo:
         try:
             hours, _balance = fill_leave(page, _leave_url(cfg, cfg.leave_page), first, last)
+        except NoLeaveHours:
+            logger.info("leave: dry run, %s..%s has no hours in AFAS, nothing to ask", first, last)
+            continue
         except Exception:  # noqa: BLE001
             logger.exception("leave: dry run, %s..%s", first, last)
             ok = False

@@ -265,7 +265,9 @@ holds and the `leave_request` rows, and answers:
   a series whose end moved.
 
 A request is `awaiting_approval` with a card that shows the hours and balance
-AFAS counted when the form was filled but not sent. **Approve and file** moves it
+AFAS counted when the form was filled but not sent. A stretch AFAS counts no
+hours for, such as a public holiday, gets no card and no alert, and an approved
+one AFAS now counts no hours for goes `stale`. **Approve and file** moves it
 to `approved` in `slackd`, which never drives a browser. The next run files it:
 
 1. Fills the form again. If AFAS now counts different hours, the row goes
