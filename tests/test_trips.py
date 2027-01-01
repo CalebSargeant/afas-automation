@@ -250,6 +250,7 @@ def cfg():
         profile_dir="/tmp/profile",
         booking_organisers=(),
         booking_prefixes=(),
+        leave_prefixes=(),
         commute_page="/forms/woon-werk",
         home_page="/forms/thuiswerk",
         claims_page="/claims",

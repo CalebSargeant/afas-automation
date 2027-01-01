@@ -285,6 +285,7 @@ def cfg():
         calendar_source="mcp",
         booking_organisers=CC.booking_organisers,
         booking_prefixes=CC.booking_subject_prefixes,
+        leave_prefixes=CC.leave_subject_prefixes,
         excluded_dates=CC.excluded_dates,
         booking_weekdays=MON_THU,
     )
