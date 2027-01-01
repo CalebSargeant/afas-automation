@@ -7,6 +7,7 @@ clicks; ``summary()`` drops every field value so a dump is safe to log.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlparse, urlunparse
 
 # Walks light DOM and open shadow roots together, so a control rendered inside
@@ -79,6 +80,22 @@ JS_DUMP = r"""
   return out;
 }
 """
+
+
+# The items of the lookup menu that is open: (value, label).
+MENU_JS = r"""
+els => els.map(e => [
+  e.getAttribute('value') || '',
+  [e.getAttribute('label'), e.getAttribute('aria-label'), e.textContent,
+   e.shadowRoot && e.shadowRoot.textContent]
+    .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80),
+])
+"""
+
+
+def masked(text: str) -> list[str]:
+    """A page's text lines with every digit as 9: headers and row shapes, no dates or amounts."""
+    return [re.sub(r"\d", "9", line.strip()) for line in text.splitlines() if line.strip()]
 
 
 def _local(url: str) -> str:

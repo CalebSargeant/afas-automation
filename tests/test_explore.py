@@ -24,3 +24,10 @@ def test_summary_keeps_selectors_and_drops_values():
         {"tag": "input", "id": "Window_0_T_Amount", "type": "text", "filled": True}
     ]
     assert "secret" not in repr(out)
+
+
+def test_masked_keeps_words_and_hides_numbers():
+    from afas_declaraties.explore import masked
+
+    out = masked("Datum\tUren\n\n 12-01-2027\t8,00 \n")
+    assert out == ["Datum\tUren", "99-99-9999\t9,99"]

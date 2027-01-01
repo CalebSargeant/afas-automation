@@ -1674,13 +1674,16 @@ def cmd_explore(cfg: Config, args) -> int:
 
     Starts on ``paths`` (default the claim list), then visits each same-host link
     on them whose text matches ``--follow``. How a new form is found from inside
-    the cluster, where the sign-in is allowed.
+    the cluster, where the sign-in is allowed. ``--options`` opens the lookups
+    whose label matches and logs their items, picking none; ``--text`` logs the
+    page text with digits masked.
     """
     import json
     import re
 
     paths = args.paths or [cfg.claims_page or "/"]
     follow = re.compile(args.follow, re.IGNORECASE) if args.follow else None
+    options = re.compile(args.options, re.IGNORECASE) if args.options else None
     with store.connect(cfg.database_url) as conn:
         store.ensure_schema(conn)
         with store.browser_lock(conn) as got, contextlib.ExitStack() as stack:
@@ -1702,11 +1705,35 @@ def cmd_explore(cfg: Config, args) -> int:
                 )
                 # InSite fills its forms and lists after the page has loaded.
                 page.wait_for_timeout(args.wait * 1000)
-                found = explore.summary(page.evaluate(explore.JS_DUMP), cfg.insite_host)
+                data = page.evaluate(explore.JS_DUMP)
+                found = explore.summary(data, cfg.insite_host)
                 logger.info("explore: %s", json.dumps(found, ensure_ascii=False))
+                if args.text:
+                    text = explore.masked(data.get("text", ""))
+                    logger.info("explore text: %s", json.dumps(text, ensure_ascii=False))
+                for ref_id, label in found["references"]:
+                    if options and options.search(label):
+                        items = _menu_items(page, ref_id)
+                        logger.info(
+                            "explore options %s: %s", label, json.dumps(items, ensure_ascii=False)
+                        )
                 if follow and path in paths:
                     todo += [href for href, text in found["links"] if follow.search(text or href)]
     return 0
+
+
+def _menu_items(page, ref_id: str) -> list:
+    """Open one lookup, read what its menu offers, close it. Picks nothing."""
+    try:
+        page.locator(f"#{ref_id}").first.click(timeout=10_000)
+        page.wait_for_timeout(1_500)
+        items = page.locator("afas-menu-item:visible").evaluate_all(explore.MENU_JS)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("explore: could not open %s: %s", ref_id, type(exc).__name__)
+        items = []
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    return items
 
 
 def _terminated(cfg: Config, command: str) -> None:
@@ -1801,6 +1828,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--follow", help="also visit links on those pages whose text matches")
     p.add_argument("--wait", type=int, default=6, help="seconds for a page to fill")
     p.add_argument("--limit", type=int, default=12, help="most pages to visit")
+    p.add_argument("--options", help="log the items of lookups whose label matches; picks none")
+    p.add_argument("--text", action="store_true", help="log the page text, digits masked")
     p.set_defaults(func=cmd_explore)
 
     p = sub.add_parser("override", help="record a human decision for one day")
